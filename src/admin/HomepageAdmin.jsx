@@ -526,7 +526,7 @@ export default function HomepageAdmin() {
               <div className="sm:col-span-2 border-t border-line pt-4">
                 <p className="label mb-3 text-stone">Giant wordmark</p>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Wordmark text" hint="Shown huge at the bottom, exactly as typed (e.g. Afreak)">
+                  <Field label="Wordmark text" hint="Shown in uppercase at the bottom of the footer (e.g. AFREAK)">
                     <TextInput maxLength={14} value={v.wordmark?.text ?? "Afreak"} onChange={(e) => set({ ...v, wordmark: { ...v.wordmark, text: e.target.value } })} />
                   </Field>
                   <Field label="Source">

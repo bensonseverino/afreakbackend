@@ -131,7 +131,7 @@ export const footerSchema = z.object({
   }),
   wordmark: z.object({
     source: z.enum(['text', 'image']).default('text'),
-    text: z.string().trim().min(1).max(14).default('Afreak'),
+    text: z.string().trim().min(1).max(14).default('AFREAK'),
     mediaId,
     image: mediaRef,
     crop: z.number().min(0).max(0.3).default(0.16),

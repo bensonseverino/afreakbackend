@@ -41,7 +41,7 @@ export const DEFAULT_FOOTER = {
     consentRequired: true,
     successMessage: 'Thanks for subscribing!',
   },
-  wordmark: { source: 'text', text: 'Afreak', mediaId: null, crop: 0.16 },
+  wordmark: { source: 'text', text: 'AFREAK', mediaId: null, crop: 0.16 },
 };
 
 /** Small recursive merge used by the API serializer and admin defaults. */
