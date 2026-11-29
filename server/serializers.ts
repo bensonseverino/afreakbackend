@@ -271,6 +271,16 @@ export function serializeSettings(settings: SettingsValues) {
  * Homepage redesign (spec §8) — all new keys are camelCase
  * ------------------------------------------------------------------ */
 
+/** CMS-owned fallback image for products with no media attached. */
+export function serializeProductPlaceholder(value: unknown, image: ImageRef | null = null) {
+  const v = obj(value);
+  return {
+    mediaId: nullableText(v.mediaId),
+    alt: nullableText(v.alt) ?? "",
+    image,
+  };
+}
+
 export function serializeAnnouncement(value: unknown) {
   const v = obj(value);
   return {

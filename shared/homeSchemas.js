@@ -125,6 +125,13 @@ export const brandSchema = z.object({
   logoLightMediaId: mediaId,
 });
 
+/** Fallback image shown where a product (or other slot) has no media. */
+export const productPlaceholderSchema = z.object({
+  mediaId,
+  image: mediaRef,
+  alt: z.string().trim().max(200).nullable().optional().default(''),
+});
+
 const listingPage = z.object({
   title: z.string().trim().max(80).default(''),
   subtitle: z.string().trim().max(220).nullable().optional().default(''),
@@ -137,6 +144,7 @@ export const listingPagesSchema = z.object({
 
 /** key → schema: the API rejects writes for keys that are not in this map. */
 export const homeSettingsSchemas = {
+  product_placeholder: productPlaceholderSchema,
   announcement: announcementSchema,
   nav: navSchema,
   home_sections: homeSectionsSchema,

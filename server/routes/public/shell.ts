@@ -15,6 +15,7 @@ app.get("/", async (c) => {
   if (setContentCache(c, shell.version)) return c.body(null, 304);
   return ok(c, {
     version: shell.version,
+    productPlaceholder: shell.productPlaceholder,
     brand: shell.brand,
     announcement: shell.announcement,
     nav: shell.nav,

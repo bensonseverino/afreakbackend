@@ -15,6 +15,7 @@ import { homeSettingsSchemas } from "../../shared/homeSchemas.js";
  */
 
 const SECTIONS = [
+  ["placeholder", "Product placeholder"],
   ["announcement", "Announcement bar"],
   ["navigation", "Navigation"],
   ["hero", "Hero slides"],
@@ -28,6 +29,7 @@ const SECTIONS = [
 ];
 
 const SETTING_FOR = {
+  placeholder: "product_placeholder",
   announcement: "announcement",
   navigation: "nav",
   "new-arrivals": "home_sections",
@@ -39,6 +41,7 @@ const SETTING_FOR = {
 };
 
 const LIVE_CHECK = {
+  product_placeholder: (d, v) => Boolean(d?.productPlaceholder?.mediaId) === Boolean(v.mediaId),
   announcement: (d, v) => d?.announcement?.text === v.text,
   nav: (d, v) => d?.nav?.length === v.length,
   home_sections: (d, v) => d?.newArrivals?.title === v.newArrivals?.title,
@@ -372,6 +375,21 @@ export default function HomepageAdmin() {
       </nav>
 
       <div className="space-y-6">
+        <SettingForm id="placeholder" title="Product placeholder" summary="Image shown wherever a product or collection has no image uploaded." live
+          initial={{ mediaId: null, image: null, alt: "" }}
+          render={(v, set) => (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <MediaField
+                label="Placement image"
+                hint="Used on product cards with no image, and as the fallback for other slots."
+                value={v.image}
+                onChange={(image) => set({ mediaId: image?.mediaId ?? null, image, alt: image?.alt ?? "" })}
+              />
+              <Field label="Alt text"><TextInput value={v.alt ?? ""} onChange={(e) => set({ alt: e.target.value })} maxLength={200} /></Field>
+            </div>
+          )}
+        />
+
         <SettingForm id="announcement" title="Announcement bar" summary="Black bar above the header." live
           initial={{ active: true, text: "", badge: "", linkLabel: "", linkUrl: "" }}
           render={(v, set, errors) => (

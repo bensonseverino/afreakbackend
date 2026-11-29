@@ -6,6 +6,7 @@ specs for the homepage, header, footer, nav and page list.**
 
 | Section | Stored in | Public API field | Admin editor |
 |---|---|---|---|
+| Product placeholder | `settings.product_placeholder` + `media` | `productPlaceholder`, `shell.productPlaceholder` | Homepage → Product placeholder |
 | Announcement bar | `settings.announcement` | `announcement`, `shell.announcement` | Homepage → Announcement bar |
 | Navigation | `settings.nav` | `nav`, `shell.nav` | Homepage → Navigation |
 | Brand / wordmark | `settings.brand` + `media` | `brand`, `shell.brand` | Homepage → Brand |

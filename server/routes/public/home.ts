@@ -82,6 +82,7 @@ app.get("/", async (c) => {
 
   return ok(c, {
     version: shell.version,
+    productPlaceholder: shell.productPlaceholder,
     brand: shell.brand,
     announcement: shell.announcement,
     nav: shell.nav,
@@ -103,6 +104,7 @@ app.get("/", async (c) => {
     // The same shell object the lightweight endpoint returns.
     shell: {
       version: shell.version,
+      productPlaceholder: shell.productPlaceholder,
       brand: shell.brand,
       announcement: shell.announcement,
       nav: shell.nav,

@@ -21,6 +21,7 @@ export const SETTINGS_KEYS = {
   /** Print dimensions per size label: { A4: { mm, in }, ... }. */
   SIZE_META: 'size_meta',
   /** Homepage redesign (spec §7): JSON settings owned by /admin/homepage. */
+  PRODUCT_PLACEHOLDER: 'product_placeholder',
   ANNOUNCEMENT: 'announcement',
   NAV: 'nav',
   HOME_SECTIONS: 'home_sections',
@@ -34,6 +35,7 @@ export const SETTINGS_KEYS = {
 
 /** Keys owned by the homepage manager (single source for API + admin). */
 export const HOMEPAGE_SETTINGS_KEYS = [
+  SETTINGS_KEYS.PRODUCT_PLACEHOLDER,
   SETTINGS_KEYS.ANNOUNCEMENT,
   SETTINGS_KEYS.NAV,
   SETTINGS_KEYS.HOME_SECTIONS,

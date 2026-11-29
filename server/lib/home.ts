@@ -11,12 +11,13 @@ import {
   serializeListingPages,
   serializeNav,
   serializeNewsletter,
+  serializeProductPlaceholder,
   serializePromoBanner,
   serializeImage,
 } from "../serializers";
 
 const SHELL_SETTINGS_KEYS = [
-  "store", "currency", "announcement", "nav", "home_sections", "promo_banner",
+  "store", "currency", "product_placeholder", "announcement", "nav", "home_sections", "promo_banner",
   "newsletter", "footer", "brand", "listing_pages",
 ];
 
@@ -77,7 +78,9 @@ export async function buildShell(env: Env) {
   const brandRaw = (settings.brand ?? {}) as Record<string, unknown>;
   const promoRaw = (settings.promo_banner ?? {}) as Record<string, unknown>;
   const newsRaw = (settings.newsletter ?? {}) as Record<string, unknown>;
+  const placeholderRaw = (settings.product_placeholder ?? {}) as Record<string, unknown>;
   const media = await resolveMedia(env, [
+    placeholderRaw.mediaId as string | null,
     brandRaw.logoMediaId as string | null,
     brandRaw.logoLightMediaId as string | null,
     promoRaw.mediaId as string | null,
@@ -86,6 +89,10 @@ export async function buildShell(env: Env) {
 
   return {
     version,
+    productPlaceholder: serializeProductPlaceholder(
+      settings.product_placeholder,
+      media.get(String(placeholderRaw.mediaId ?? "")) ?? null,
+    ),
     brand: serializeBrand(
       settings.brand,
       media.get(String(brandRaw.logoMediaId ?? "")) ?? null,
