@@ -33,7 +33,8 @@ app.get("/export.csv", async (c) => {
   const rows = await all<Record<string, unknown>>(
     c.env.DB,
     `SELECT number, created_at, email, status, payment_status, delivery_method,
-            subtotal_cents, discount_cents, shipping_cents, total_cents, currency, tracking_number
+            subtotal_cents, discount_cents, shipping_cents, total_cents, currency, tracking_number,
+            payment_provider, payment_reference, paid_at
        FROM orders ORDER BY created_at DESC LIMIT 5000`,
   );
   const csv = toCsv(
@@ -50,10 +51,14 @@ app.get("/export.csv", async (c) => {
       r.total_cents,
       r.currency,
       r.tracking_number,
+      r.payment_provider,
+      r.payment_reference,
+      r.paid_at,
     ]),
     [
       "number", "created_at", "email", "status", "payment_status", "delivery_method",
       "subtotal_cents", "discount_cents", "shipping_cents", "total_cents", "currency", "tracking_number",
+      "payment_provider", "payment_reference", "paid_at",
     ],
   );
   c.header("Content-Type", "text/csv; charset=utf-8");
@@ -98,6 +103,7 @@ app.get("/", async (c) => {
     `SELECT id, number, email, phone, status, payment_status, delivery_method, promo_code,
             subtotal_cents, discount_cents, shipping_cents, total_cents, currency,
             tracking_number, created_at, updated_at,
+            payment_provider, payment_reference, paid_at,
             (SELECT COUNT(*) FROM order_items WHERE order_id = orders.id) AS item_count
        FROM orders ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
     [...params, limit, (page - 1) * limit],
@@ -117,6 +123,9 @@ app.get("/", async (c) => {
       itemCount: Number(r.item_count ?? 0),
       trackingNumber: r.tracking_number,
       createdAt: r.created_at,
+      paymentProvider: r.payment_provider ?? null,
+      paymentReference: r.payment_reference ?? null,
+      paidAt: r.paid_at ?? null,
     })),
     { total, page, pages: Math.max(1, Math.ceil(total / limit)) },
   );
@@ -153,6 +162,9 @@ app.get("/:id", async (c) => {
     address: safeParse(order.shipping_address_json as string, {}),
     notes: order.notes,
     trackingNumber: order.tracking_number,
+    paymentProvider: order.payment_provider ?? null,
+    paymentReference: order.payment_reference ?? null,
+    paidAt: order.paid_at ?? null,
     createdAt: order.created_at,
     updatedAt: order.updated_at,
     items: items.map((i) => ({

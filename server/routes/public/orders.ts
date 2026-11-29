@@ -47,6 +47,8 @@ const orderSchema = z.object({
     .max(50),
   marketingOptIn: z.boolean().optional(),
   notes: z.string().trim().max(2000).optional(),
+  /** paymentMethod is optional so existing callers keep working unchanged. */
+  paymentMethod: z.string().trim().max(20).optional(),
 });
 
 /** Guests order too, so both paths share one limiter. */
@@ -67,13 +69,19 @@ app.post("/", optionalCustomer, orderLimiter, async (c) => {
   // Idempotency: replay returns the original order.
   const idempotencyKey = c.req.header("X-Idempotency-Key") ?? null;
   if (idempotencyKey) {
-    const existing = await first<{ number: string; total_cents: number; email: string }>(
+    const existing = await first<{ number: string; total_cents: number; email: string; payment_provider: string | null; status: string }>(
       env.DB,
-      "SELECT number, total_cents, email FROM orders WHERE idempotency_key = ?",
+      "SELECT number, total_cents, email, payment_provider, status FROM orders WHERE idempotency_key = ?",
       [idempotencyKey],
     );
     if (existing) {
-      return ok(c, { number: existing.number, totalCents: existing.total_cents, email: existing.email });
+      return ok(c, {
+        number: existing.number,
+        totalCents: existing.total_cents,
+        email: existing.email,
+        paymentProvider: existing.payment_provider ?? "store",
+        status: existing.status,
+      });
     }
   }
 
@@ -101,9 +109,12 @@ app.post("/", optionalCustomer, orderLimiter, async (c) => {
   if (notCustomizable) throw ApiError.badRequest(notCustomizable.message);
 
   const settings = await getSettings(env, ["demo_payment"]);
-  const demo = !!(settings.demo_payment as { enabled?: boolean })?.enabled;
+  const isPaystack = body.paymentMethod === "paystack";
+  const demo = !isPaystack && !!(settings.demo_payment as { enabled?: boolean })?.enabled;
+  // Gateway orders always start unpaid: only trusted verification can pay them.
   const paymentStatus = demo ? "paid" : "unpaid";
   const status = demo ? "paid" : "pending";
+  const paymentProvider = isPaystack ? "paystack" : null;
 
   const number = orderNumber();
   const currency = quote.currency;
@@ -115,8 +126,8 @@ app.post("/", optionalCustomer, orderLimiter, async (c) => {
     sql: `INSERT INTO orders
             (number, email, phone, status, payment_status, delivery_method, promo_code,
              subtotal_cents, discount_cents, shipping_cents, tax_cents, total_cents, currency,
-             shipping_address_json, idempotency_key, notes, customer_id, phone_e164)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+             shipping_address_json, idempotency_key, notes, customer_id, phone_e164, payment_provider)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
     params: [
       number,
       body.email,
@@ -141,6 +152,7 @@ app.post("/", optionalCustomer, orderLimiter, async (c) => {
       body.notes ? cleanText(body.notes, 2000) : null,
       customer?.id ?? null,
       phoneE164,
+      paymentProvider,
     ],
   });
 
@@ -215,12 +227,20 @@ app.post("/", optionalCustomer, orderLimiter, async (c) => {
     });
   }
 
-  // Non-blocking confirmation email.
-  c.executionCtx.waitUntil(
-    sendOrderEmail(env, { number, email: body.email, totalCents: quote.totalCents, currency }).catch(() => {}),
-  );
+  // Gateway orders are confirmed only after verified payment (webhook/verify).
+  if (!isPaystack) {
+    c.executionCtx.waitUntil(
+      sendOrderEmail(env, { number, email: body.email, totalCents: quote.totalCents, currency }).catch(() => {}),
+    );
+  }
 
-  return ok(c, { number, totalCents: quote.totalCents, email: body.email });
+  return ok(c, {
+    number,
+    totalCents: quote.totalCents,
+    email: body.email,
+    paymentProvider: paymentProvider ?? "store",
+    status,
+  });
 });
 
 export default app;

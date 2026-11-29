@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { api } from "../lib/api";
-import { formatPrice, formatDateTime } from "../lib/format";
+import { formatPrice, formatDateTime, formatDate } from "../lib/format";
 import {
   Button,
   Card,
@@ -150,6 +150,7 @@ export default function OrderDetail() {
             <div className="mt-3 flex items-center gap-2 text-[12px] text-stone">
               <StatusDot tone={o.paymentStatus === "paid" ? "ok" : "warn"} />
               Payment: {o.paymentStatus}
+              {o.paymentProvider ? ` · ${o.paymentProvider}` : ""}
               <button
                 className="label text-ink underline"
                 onClick={() => save.mutate({ paymentStatus: o.paymentStatus === "paid" ? "unpaid" : "paid" })}
@@ -157,6 +158,12 @@ export default function OrderDetail() {
                 Toggle
               </button>
             </div>
+            {o.paymentReference && (
+              <p className="mt-1 break-all font-mono text-[11px] text-stone">
+                Ref: {o.paymentReference}
+                {o.paidAt ? ` · paid ${formatDate(o.paidAt)}` : " · awaiting verification"}
+              </p>
+            )}
           </Card>
 
           <Card className="p-5">

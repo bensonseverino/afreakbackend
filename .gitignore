@@ -14,6 +14,10 @@ dist-ssr
 
 # Cloudflare / local dev
 .dev.vars
+.dev.vars.*
+.env
+.env.*
+!.env.example
 .wrangler
 
 # D1 exports (npm run db:export)

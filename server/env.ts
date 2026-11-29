@@ -10,6 +10,11 @@ export type Env = {
   MEDIA: R2Bucket;
   SESSION_SECRET: string;
   TURNSTILE_SECRET?: string;
+  /** Paystack TEST secrets. Never expose these to the browser. */
+  PAYSTACK_SECRET_KEY?: string;
+  PAYSTACK_WEBHOOK_SECRET?: string;
+  /** Optional: lets the API report the configured public key to the storefront. */
+  PAYSTACK_PUBLIC_KEY?: string;
   SITE_URL: string;
   /** Dial code used when a phone number arrives without a country code. */
   DEFAULT_PHONE_COUNTRY?: string;

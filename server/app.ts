@@ -8,6 +8,7 @@ import { setNoStore } from "./middleware/cache";
 import publicRoutes from "./routes/public";
 import accountRoutes from "./routes/account";
 import adminRoutes from "./routes/admin";
+import webhookRoutes from "./routes/webhooks";
 
 /**
  * The single JSON API for both the storefront and the admin CMS.
@@ -29,6 +30,8 @@ export function buildApp() {
   app.route("/", publicRoutes);
   app.route("/account", accountRoutes);
   app.route("/admin", adminRoutes);
+  // Signature-authenticated, public machine endpoints (no session required).
+  app.route("/webhooks", webhookRoutes);
 
   app.notFound((c) => c.json({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
 
