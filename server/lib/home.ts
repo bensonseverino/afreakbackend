@@ -79,7 +79,10 @@ export async function buildShell(env: Env) {
   const promoRaw = (settings.promo_banner ?? {}) as Record<string, unknown>;
   const newsRaw = (settings.newsletter ?? {}) as Record<string, unknown>;
   const placeholderRaw = (settings.product_placeholder ?? {}) as Record<string, unknown>;
+  const footerRaw = (settings.footer ?? {}) as Record<string, unknown>;
+  const wordmarkRaw = (footerRaw.wordmark ?? {}) as Record<string, unknown>;
   const media = await resolveMedia(env, [
+    wordmarkRaw.mediaId as string | null,
     placeholderRaw.mediaId as string | null,
     brandRaw.logoMediaId as string | null,
     brandRaw.logoLightMediaId as string | null,
@@ -101,7 +104,10 @@ export async function buildShell(env: Env) {
     announcement: serializeAnnouncement(settings.announcement),
     nav: serializeNav(settings.nav),
     categories,
-    footer: serializeFooterV2(settings.footer),
+    footer: serializeFooterV2(
+      settings.footer,
+      media.get(String(wordmarkRaw.mediaId ?? "")) ?? null,
+    ),
     currency: { code: currency.code, locale: currency.locale },
     listingPages: serializeListingPages(settings.listing_pages),
     // Sections below are part of the shell payload so `/api/home` can reuse it.

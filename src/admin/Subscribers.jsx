@@ -68,11 +68,14 @@ export default function Subscribers() {
 
       {rows.length > 0 && (
         <>
-          <Table head={["Email", "Source", "Status", "Joined", ""]}>
+          <Table head={["Email", "Source", "Consent", "Status", "Joined", ""]}>
             {rows.map((s) => (
               <tr key={s.id} className="border-b border-line last:border-0">
                 <td className="px-4 py-3">{s.email}</td>
                 <td className="px-4 py-3 text-stone">{s.source || "—"}</td>
+                <td className="px-4 py-3 whitespace-nowrap text-stone">
+                  {s.consentAt ? formatDate(s.consentAt) : "—"}
+                </td>
                 <td className="px-4 py-3">{s.status}</td>
                 <td className="px-4 py-3 whitespace-nowrap text-stone">{formatDate(s.createdAt)}</td>
                 <td className="px-4 py-3 text-right">

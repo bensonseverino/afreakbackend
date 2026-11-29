@@ -8,6 +8,7 @@
  */
 import { imageShape } from "./lib/media";
 import type { SettingsValues } from "./lib/settings";
+import { mergeFooterDefaults, DEFAULT_FOOTER } from "../shared/footerDefaults.js";
 
 export type ImageRef = { url: string; alt: string | null; width: number | null; height: number | null };
 
@@ -347,6 +348,7 @@ export function serializePromoBanner(value: unknown, image: ImageRef | null = nu
 export function serializeNewsletter(value: unknown, image: ImageRef | null = null) {
   const v = obj(value);
   return {
+    showBand: v.showBand !== false,
     title: text(v.title, "Sign Up to Our Newsletter"),
     subtitle: nullableText(v.subtitle) ?? "",
     placeholder: text(v.placeholder, "Enter your email"),
@@ -356,10 +358,12 @@ export function serializeNewsletter(value: unknown, image: ImageRef | null = nul
   };
 }
 
-export function serializeFooterV2(value: unknown) {
-  const v = obj(value);
+export function serializeFooterV2(value: unknown, wordmarkImage: ImageRef | null = null) {
+  const v = mergeFooterDefaults(value) as Record<string, any>;
   const columns = Array.isArray(v.columns) ? v.columns : [];
   const social = obj(v.social);
+  const newsletter = obj(v.newsletter);
+  const wordmark = obj(v.wordmark);
   return {
     blurb: text(v.blurb),
     columns: columns
@@ -392,6 +396,19 @@ export function serializeFooterV2(value: unknown) {
     copyright: text(v.copyright, "© {year} Afreak. All rights reserved.")
       .replace(/\{year\}/g, String(new Date().getFullYear())),
     showCurrency: v.showCurrency !== false,
+    newsletter: {
+      headline: text(newsletter.headline, DEFAULT_FOOTER.newsletter.headline),
+      placeholder: text(newsletter.placeholder, DEFAULT_FOOTER.newsletter.placeholder),
+      consentLabel: text(newsletter.consentLabel, DEFAULT_FOOTER.newsletter.consentLabel),
+      consentRequired: newsletter.consentRequired !== false,
+      successMessage: text(newsletter.successMessage, DEFAULT_FOOTER.newsletter.successMessage),
+    },
+    wordmark: {
+      source: wordmark.source === "image" ? "image" : "text",
+      text: text(wordmark.text, DEFAULT_FOOTER.wordmark.text).slice(0, 14),
+      image: wordmarkImage,
+      crop: Math.min(0.3, Math.max(0, Number(wordmark.crop ?? DEFAULT_FOOTER.wordmark.crop))),
+    },
   };
 }
 

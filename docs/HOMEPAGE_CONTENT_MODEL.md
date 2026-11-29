@@ -17,6 +17,10 @@ specs for the homepage, header, footer, nav and page list.**
 | Featured Collections | `home_collections` + `media` + `categories` | `collections.tiles[]` | Homepage → Featured Collections |
 | Newsletter band | `settings.newsletter` + `media` | `newsletter` | Homepage → Newsletter; Subscribers |
 | Footer | `settings.footer` | `footer`, `shell.footer` | Homepage → Footer |
+| Footer newsletter block | `settings.footer.newsletter` | `footer.newsletter` (headline, placeholder, consent, success) | Homepage → Footer → Newsletter block |
+| Footer wordmark | `settings.footer.wordmark` + `media` | `footer.wordmark.{source,text,image,crop}` (default `Afreak`) | Homepage → Footer → Giant wordmark |
+| Homepage band toggle | `settings.newsletter.showBand` | `newsletter.showBand` | Homepage → Newsletter → Show band on homepage |
+| Newsletter consent | `subscribers.consent_at` | `source: "footer"` submit requires `consent` | Admin → Subscribers (Consent column) |
 | Listing headers | `settings.listing_pages` | `listingPages`, `shell.listingPages` | Homepage → Listing pages |
 | Currency label | `settings.currency` | `currency` | Settings → Currency |
 

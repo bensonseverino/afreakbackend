@@ -13,11 +13,11 @@ function csvCell(value: unknown): string {
 
 /** GET /admin/subscribers/export.csv */
 app.get("/export.csv", async (c) => {
-  const rows = await all<{ email: string; source: string | null; status: string; created_at: string }>(
+  const rows = await all<{ email: string; source: string | null; status: string; created_at: string; consent_at: string | null }>(
     c.env.DB,
-    "SELECT email, source, status, created_at FROM subscribers ORDER BY created_at DESC LIMIT 20000",
+    "SELECT email, source, status, created_at, consent_at FROM subscribers ORDER BY created_at DESC LIMIT 20000",
   );
-  const csv = [["email", "source", "status", "created_at"], ...rows.map((r) => [r.email, r.source, r.status, r.created_at])]
+  const csv = [["email", "source", "status", "created_at", "consent_at"], ...rows.map((r) => [r.email, r.source, r.status, r.created_at, r.consent_at])]
     .map((r) => r.map(csvCell).join(","))
     .join("\r\n");
   c.header("Content-Type", "text/csv; charset=utf-8");
@@ -40,7 +40,7 @@ app.get("/", async (c) => {
     count(c.env.DB, `SELECT COUNT(*) AS n FROM subscribers ${where}`, params),
     all<Record<string, unknown>>(
       c.env.DB,
-      `SELECT id, email, source, status, created_at FROM subscribers ${where}
+      `SELECT id, email, source, status, created_at, consent_at FROM subscribers ${where}
         ORDER BY created_at DESC LIMIT ? OFFSET ?`,
       [...params, limit, (page - 1) * limit],
     ),
@@ -54,6 +54,7 @@ app.get("/", async (c) => {
       source: r.source,
       status: r.status,
       createdAt: r.created_at,
+      consentAt: r.consent_at ?? null,
     })),
     { total, page, pages: Math.max(1, Math.ceil(total / limit)) },
   );

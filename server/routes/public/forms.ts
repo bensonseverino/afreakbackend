@@ -2,8 +2,9 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../../env";
 import { run } from "../../lib/db";
-import { ok } from "../../lib/http";
+import { ApiError, ok } from "../../lib/http";
 import { parseJson, cleanText } from "../../lib/validate";
+import { getSetting } from "../../lib/settings";
 import { verifyTurnstile } from "../../lib/turnstile";
 import { clientIp, rateLimit } from "../../middleware/rateLimit";
 import { setNoStore } from "../../middleware/cache";
@@ -56,6 +57,7 @@ app.post("/contact", rateLimit({ scope: "contact", limit: 5, windowMs: 10 * 60_0
 const newsletterSchema = z.object({
   email: emailSchema,
   source: z.string().trim().max(80).optional(),
+  consent: z.boolean().optional(),
   website: honeypot,
   turnstileToken: z.string().max(2000).optional(),
 });
@@ -66,14 +68,24 @@ app.post(
   async (c) => {
     setNoStore(c);
     const body = await parseJson(c, newsletterSchema);
+    const footer = (await getSetting<Record<string, unknown>>(c.env, "footer")) ?? {};
+    const newsletter = (footer.newsletter ?? {}) as Record<string, unknown>;
+    const consentRequired = newsletter.consentRequired === true;
+    if (body.source === "footer" && consentRequired && body.consent !== true) {
+      throw ApiError.validation({ consent: "Please agree to the Privacy Policy" });
+    }
     if (!(await passesSpamChecks(c, body))) return ok(c, { subscribed: true });
 
-    // Idempotent: re-subscribing simply reactivates.
+    const consentAt = body.consent === true ? new Date().toISOString() : null;
+    // Idempotent: re-subscribing simply reactivates. Consent is recorded when
+    // given and is never cleared by a later non-consented submission.
     await run(
       c.env.DB,
-      `INSERT INTO subscribers (email, source, status) VALUES (?, ?, 'active')
-       ON CONFLICT(email) DO UPDATE SET status = 'active'`,
-      [body.email, body.source ? cleanText(body.source, 80) : null],
+      `INSERT INTO subscribers (email, source, status, consent_at) VALUES (?, ?, 'active', ?)
+       ON CONFLICT(email) DO UPDATE SET
+         status = 'active',
+         consent_at = COALESCE(subscribers.consent_at, excluded.consent_at)`,
+      [body.email, body.source ? cleanText(body.source, 80) : null, consentAt],
     );
     return ok(c, { subscribed: true });
   },

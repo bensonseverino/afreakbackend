@@ -479,6 +479,9 @@ export default function HomepageAdmin() {
               <Field label="Placeholder"><TextInput value={v.placeholder ?? ""} onChange={(e) => set({ placeholder: e.target.value })} /></Field>
               <Field label="Success message"><TextInput value={v.successMessage ?? ""} onChange={(e) => set({ successMessage: e.target.value })} /></Field>
               <MediaField label="Background image (optional)" value={v.image} onChange={(image) => set({ mediaId: image?.mediaId ?? null, image })} />
+              <div className="self-end">
+                <Checkbox label="Show band on homepage" checked={v.showBand !== false} onChange={(e) => set({ showBand: e.target.checked })} />
+              </div>
               <a href="/admin/subscribers" className="label self-end text-graphite underline hover:text-ink">Manage subscribers →</a>
             </div>
           )}
@@ -498,6 +501,46 @@ export default function HomepageAdmin() {
               <Field label="Phone"><TextInput value={v.phone ?? ""} onChange={(e) => set({ phone: e.target.value })} /></Field>
               <Field label="Copyright"><TextInput value={v.copyright ?? ""} onChange={(e) => set({ copyright: e.target.value })} /></Field>
               <div className="self-end"><Checkbox label="Show currency label" checked={v.showCurrency !== false} onChange={(e) => set({ showCurrency: e.target.checked })} /></div>
+
+              <div className="sm:col-span-2 border-t border-line pt-4">
+                <p className="label mb-3 text-stone">Newsletter block</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Headline" className="sm:col-span-2">
+                    <TextArea rows={2} maxLength={140} value={v.newsletter?.headline ?? ""} onChange={(e) => set({ ...v, newsletter: { ...v.newsletter, headline: e.target.value } })} />
+                  </Field>
+                  <Field label="Email placeholder">
+                    <TextInput maxLength={40} value={v.newsletter?.placeholder ?? ""} onChange={(e) => set({ ...v, newsletter: { ...v.newsletter, placeholder: e.target.value } })} />
+                  </Field>
+                  <Field label="Success message">
+                    <TextInput maxLength={120} value={v.newsletter?.successMessage ?? ""} onChange={(e) => set({ ...v, newsletter: { ...v.newsletter, successMessage: e.target.value } })} />
+                  </Field>
+                  <Field label="Consent label" hint="Use {privacy} where the link should appear">
+                    <TextInput maxLength={160} value={v.newsletter?.consentLabel ?? ""} onChange={(e) => set({ ...v, newsletter: { ...v.newsletter, consentLabel: e.target.value } })} />
+                  </Field>
+                  <div className="self-end">
+                    <Checkbox label="Require consent" checked={v.newsletter?.consentRequired !== false} onChange={(e) => set({ ...v, newsletter: { ...v.newsletter, consentRequired: e.target.checked } })} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 border-t border-line pt-4">
+                <p className="label mb-3 text-stone">Giant wordmark</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Wordmark text" hint="Shown huge at the bottom, exactly as typed (e.g. Afreak)">
+                    <TextInput maxLength={14} value={v.wordmark?.text ?? "Afreak"} onChange={(e) => set({ ...v, wordmark: { ...v.wordmark, text: e.target.value } })} />
+                  </Field>
+                  <Field label="Source">
+                    <Select value={v.wordmark?.source ?? "text"} onChange={(e) => set({ ...v, wordmark: { ...v.wordmark, source: e.target.value } })}>
+                      <option value="text">Text</option>
+                      <option value="image">Uploaded logo</option>
+                    </Select>
+                  </Field>
+                  <Field label={`Bottom crop: ${Math.round((v.wordmark?.crop ?? 0.16) * 100)}%`}>
+                    <input type="range" min="0" max="30" value={Math.round((v.wordmark?.crop ?? 0.16) * 100)} onChange={(e) => set({ ...v, wordmark: { ...v.wordmark, crop: Number(e.target.value) / 100 } })} className="w-full accent-ink" />
+                  </Field>
+                  <MediaField label="Wordmark image (SVG/PNG)" value={v.wordmark?.image} onChange={(image) => set({ ...v, wordmark: { ...v.wordmark, mediaId: image?.mediaId ?? null, image } })} />
+                </div>
+              </div>
             </div>
           )}
         />

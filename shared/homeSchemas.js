@@ -84,6 +84,7 @@ export const promoBannerSchema = z.object({
 });
 
 export const newsletterSchema = z.object({
+  showBand: z.boolean().default(true),
   title: z.string().trim().max(120).default('Sign Up to Our Newsletter'),
   subtitle: z.string().trim().max(300).nullable().optional().default(''),
   placeholder: z.string().trim().max(80).default('Enter your email'),
@@ -117,6 +118,24 @@ export const footerSchema = z.object({
   phone: z.string().trim().max(60).nullable().optional().default(''),
   copyright: z.string().trim().max(160).default('© {year} Afreak. All rights reserved.'),
   showCurrency: z.boolean().default(true),
+  newsletter: z.object({
+    headline: z.string().trim().max(140).default('Stay up to date with our new arrivals, trends and promotions.'),
+    placeholder: z.string().trim().max(40).default('Email address'),
+    consentLabel: z.string().trim().max(160).default('I agree to the {privacy}'),
+    consentRequired: z.boolean().default(true),
+    successMessage: z.string().trim().max(120).default('Thanks for subscribing!'),
+  }).superRefine((value, ctx) => {
+    if (value.consentRequired && !value.consentLabel.includes('{privacy}')) {
+      ctx.addIssue({ code: 'custom', path: ['consentLabel'], message: 'Include {privacy} in the consent label' });
+    }
+  }),
+  wordmark: z.object({
+    source: z.enum(['text', 'image']).default('text'),
+    text: z.string().trim().min(1).max(14).default('Afreak'),
+    mediaId,
+    image: mediaRef,
+    crop: z.number().min(0).max(0.3).default(0.16),
+  }),
 });
 
 export const brandSchema = z.object({
