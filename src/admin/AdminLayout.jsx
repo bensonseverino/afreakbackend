@@ -17,7 +17,7 @@ const NAV = [
   ["Subscribers", "/admin/subscribers"],
   ["Customers", "/admin/customers"],
   ["Promos", "/admin/promos"],
-  ["Content", "/admin/content"],
+  ["Homepage", "/admin/homepage"],
   ["Settings", "/admin/settings"],
   ["Diagnostics", "/admin/diagnostics"],
 ];

@@ -20,14 +20,16 @@ import { API_ORIGIN, SITE_URL } from "./contentTools";
  */
 
 const LIVE_TARGETS = [
-  { key: "heroSlides", path: "/home", count: (d) => (d?.heroSlides ?? []).length },
-  { key: "lookbook", path: "/lookbook", count: (d) => (Array.isArray(d) ? d.length : 0) },
-  { key: "products", path: "/products?limit=48", count: (d) => (Array.isArray(d) ? d.length : 0) },
-  { key: "categories", path: "/categories", count: (d) => (Array.isArray(d) ? d.length : 0) },
-  { key: "promoBar", path: "/home", count: (d) => (d?.promoBar?.text ? 1 : 0) },
-  { key: "shippingBanner", path: "/home", count: (d) => (d?.shippingBanner?.title ? 1 : 0) },
-  { key: "showcase", path: "/home", count: (d) => (d?.showcase ? 1 : 0) },
+  { key: "hero", path: "/home", count: (d) => (d?.hero ?? []).length },
+  { key: "announcement", path: "/shell", count: (d) => (d?.announcement?.text ? 1 : 0) },
+  { key: "nav", path: "/shell", count: (d) => (d?.nav ?? []).length },
+  { key: "categories", path: "/shell", count: (d) => (d?.categories ?? []).length },
+  { key: "newArrivals", path: "/home", count: (d) => (d?.newArrivals?.items ?? []).length },
+  { key: "promoBanner", path: "/home", count: (d) => (d?.promoBanner?.title ? 1 : 0) },
+  { key: "collections", path: "/home", count: (d) => (d?.collections?.tiles ?? []).length },
+  { key: "newsletter", path: "/home", count: (d) => (d?.newsletter?.title ? 1 : 0) },
   { key: "footer", path: "/home", count: (d) => (d?.footer?.blurb ? 1 : 0) },
+  { key: "products", path: "/products?limit=48", count: (d) => (Array.isArray(d) ? d.length : 0) },
 ];
 
 function IdentityRow({ label, value }) {

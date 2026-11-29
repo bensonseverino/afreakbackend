@@ -84,6 +84,12 @@ export type HeroSlideRow = {
   media_alt?: string | null;
   media_w?: number | null;
   media_h?: number | null;
+  overlay_pct?: number | null;
+  text_theme?: string | null;
+  mobile_media_key?: string | null;
+  mobile_media_alt?: string | null;
+  mobile_media_w?: number | null;
+  mobile_media_h?: number | null;
 };
 
 export function serializeHeroSlide(row: HeroSlideRow) {
@@ -99,6 +105,14 @@ export function serializeHeroSlide(row: HeroSlideRow) {
       alt: row.media_alt,
       width: row.media_w,
       height: row.media_h,
+    }),
+    overlayPct: Math.min(80, Math.max(0, int(row.overlay_pct, 40))),
+    textTheme: row.text_theme === 'dark' ? 'dark' : 'light',
+    mobileImage: serializeImage({
+      key: row.mobile_media_key,
+      alt: row.mobile_media_alt,
+      width: row.mobile_media_w,
+      height: row.mobile_media_h,
     }),
   };
 }
@@ -250,5 +264,173 @@ export function serializeSettings(settings: SettingsValues) {
     showcase: serializeShowcase(settings.showcase),
     footer: serializeFooter(settings.footer),
     menuFeature: serializeMenuFeature(settings.menu_feature),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Homepage redesign (spec §8) — all new keys are camelCase
+ * ------------------------------------------------------------------ */
+
+export function serializeAnnouncement(value: unknown) {
+  const v = obj(value);
+  return {
+    active: v.active !== false,
+    text: text(v.text),
+    badge: nullableText(v.badge) ?? "",
+    linkLabel: nullableText(v.linkLabel) ?? "",
+    linkUrl: nullableText(v.linkUrl) ?? "",
+  };
+}
+
+export function serializeNav(value: unknown) {
+  const list = Array.isArray(value) ? value : [];
+  return list
+    .filter((item) => item && typeof item === "object")
+    .slice(0, 6)
+    .map((raw, index) => {
+      const item = raw as Record<string, unknown>;
+      return {
+        id: text(item.id, `link-${index}`),
+        type: item.type === "categories" ? "categories" : "link",
+        label: text(item.label, "Link"),
+        url: nullableText(item.url) ?? (item.type === "categories" ? "/shop" : ""),
+        active: item.active !== false,
+      };
+    });
+}
+
+export function serializeHomeSections(value: unknown) {
+  const v = obj(value);
+  const arrivals = obj(v.newArrivals);
+  const collections = obj(v.collections);
+  return {
+    newArrivals: {
+      title: text(arrivals.title, "New Arrivals"),
+      subtitle: nullableText(arrivals.subtitle) ?? "",
+      limit: Math.min(12, Math.max(4, int(arrivals.limit, 8))),
+      ctaLabel: text(arrivals.ctaLabel, "See All"),
+      ctaUrl: text(arrivals.ctaUrl, "/new"),
+    },
+    collections: {
+      title: text(collections.title, "Featured Collections"),
+      subtitle: nullableText(collections.subtitle) ?? "",
+    },
+  };
+}
+
+export function serializePromoBanner(value: unknown, image: ImageRef | null = null) {
+  const v = obj(value);
+  return {
+    active: v.active !== false,
+    layout: v.layout === "image-right" ? "image-right" : "image-left",
+    theme: v.theme === "dark" ? "dark" : "light",
+    image,
+    title: text(v.title),
+    body: nullableText(v.body) ?? "",
+    kicker: nullableText(v.kicker) ?? "",
+    bigText: nullableText(v.bigText) ?? "",
+    ctaLabel: nullableText(v.ctaLabel) ?? "",
+    ctaUrl: nullableText(v.ctaUrl) ?? "",
+  };
+}
+
+export function serializeNewsletter(value: unknown, image: ImageRef | null = null) {
+  const v = obj(value);
+  return {
+    title: text(v.title, "Sign Up to Our Newsletter"),
+    subtitle: nullableText(v.subtitle) ?? "",
+    placeholder: text(v.placeholder, "Enter your email"),
+    buttonLabel: text(v.buttonLabel, "Submit"),
+    successMessage: text(v.successMessage, "Thanks for subscribing!"),
+    image,
+  };
+}
+
+export function serializeFooterV2(value: unknown) {
+  const v = obj(value);
+  const columns = Array.isArray(v.columns) ? v.columns : [];
+  const social = obj(v.social);
+  return {
+    blurb: text(v.blurb),
+    columns: columns
+      .filter((column) => column && typeof column === "object")
+      .map((raw, index) => {
+        const column = raw as Record<string, unknown>;
+        const links = Array.isArray(column.links) ? column.links : [];
+        return {
+          id: text(column.id, `col-${index}`),
+          title: text(column.title, "Links"),
+          type: column.type === "categories" ? "categories" : "links",
+          links: links
+            .filter((link) => link && typeof link === "object")
+            .map((rawLink) => {
+              const link = rawLink as Record<string, unknown>;
+              return { label: text(link.label), url: text(link.url) };
+            }),
+        };
+      }),
+    social: {
+      facebook: text(social.facebook),
+      instagram: text(social.instagram),
+      youtube: text(social.youtube),
+      x: text(social.x),
+      tiktok: text(social.tiktok),
+      pinterest: text(social.pinterest),
+    },
+    phone: nullableText(v.phone) ?? "",
+    // {year} is substituted server-side so the storefront never parses templates.
+    copyright: text(v.copyright, "© {year} Afreak. All rights reserved.")
+      .replace(/\{year\}/g, String(new Date().getFullYear())),
+    showCurrency: v.showCurrency !== false,
+  };
+}
+
+export function serializeBrand(
+  value: unknown,
+  logo: ImageRef | null = null,
+  logoLight: ImageRef | null = null,
+) {
+  const v = obj(value);
+  return {
+    name: text(v.name, "AFREAK"),
+    logo,
+    logoLight,
+  };
+}
+
+export function serializeListingPages(value: unknown) {
+  const v = obj(value);
+  const page = (raw: unknown, title: string) => {
+    const item = obj(raw);
+    return { title: text(item.title, title), subtitle: nullableText(item.subtitle) ?? "" };
+  };
+  return { new: page(v.new, "New Arrivals"), promotions: page(v.promotions, "Promotions") };
+}
+
+export type CollectionRow = {
+  id: number;
+  label: string;
+  link_url: string | null;
+  category_slug: string | null;
+  button_label: string | null;
+  media_key?: string | null;
+  media_alt?: string | null;
+  media_w?: number | null;
+  media_h?: number | null;
+};
+
+export function serializeCollectionTile(row: CollectionRow) {
+  return {
+    id: row.id,
+    label: row.label,
+    url: nullableText(row.link_url) ??
+      (row.category_slug ? `/shop?category=${encodeURIComponent(row.category_slug)}` : "/shop"),
+    buttonLabel: text(row.button_label, "Shop Now"),
+    image: serializeImage({
+      key: row.media_key,
+      alt: row.media_alt,
+      width: row.media_w,
+      height: row.media_h,
+    }),
   };
 }

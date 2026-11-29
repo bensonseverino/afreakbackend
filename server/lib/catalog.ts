@@ -23,6 +23,9 @@ export type CardRow = {
   size_type: string;
   is_new: number;
   is_featured: number;
+  badge_text: string | null;
+  new_sort: number | null;
+  has_discount: number;
   status: string;
   rating_avg: number;
   review_count: number;
@@ -41,6 +44,10 @@ export type ProductCard = {
   oldPriceCents: number | null;
   sizeType: string;
   image: ImageRef | null;
+  image2: ImageRef | null;
+  badgeText: string | null;
+  badge: { label: string; tone: string } | null;
+  hasDiscount: boolean;
   colors: CardColor[];
   isNew: boolean;
   featured: boolean;
@@ -55,7 +62,8 @@ const CARD_SELECT = `
          p.size_type,
          COALESCE(p.price_from_cents, p.price_cents) AS price_from_cents,
          COALESCE(p.price_to_cents, p.price_cents) AS price_to_cents,
-         p.is_new, p.is_featured, p.status, p.rating_avg, p.review_count, p.category_id,
+         p.is_new, p.is_featured, p.badge_text, p.new_sort, p.has_discount,
+         p.status, p.rating_avg, p.review_count, p.category_id,
          c.slug AS category_slug, c.name AS category_name
     FROM products p
     LEFT JOIN categories c ON c.id = p.category_id`;
@@ -260,6 +268,19 @@ export function toCard(
 
   const priceFrom = Number(row.price_from_cents ?? row.price_cents ?? 0);
   const priceTo = Number(row.price_to_cents ?? row.price_cents ?? 0);
+  const oldPrice = row.old_price_cents;
+  const discountPct =
+    oldPrice && oldPrice > priceFrom ? Math.round((1 - priceFrom / oldPrice) * 100) : 0;
+  // Priority is fixed here (server) so every consumer renders the same badge.
+  const badge = soldOut
+    ? { label: "Sold out", tone: "sold" }
+    : row.badge_text
+      ? { label: row.badge_text, tone: "default" }
+      : discountPct > 0
+        ? { label: `-${discountPct}%`, tone: "sale" }
+        : row.is_new
+          ? { label: "New", tone: "new" }
+          : null;
 
   return {
     id: row.id,
@@ -271,6 +292,10 @@ export function toCard(
     oldPriceCents: row.old_price_cents,
     sizeType: row.size_type ?? "apparel",
     image: cover,
+    image2: images[1] ? imageRef(images[1]) : null,
+    badgeText: row.badge_text ?? null,
+    badge,
+    hasDiscount: !!row.has_discount || discountPct > 0,
     colors: colorCards,
     isNew: !!row.is_new,
     featured: !!row.is_featured,

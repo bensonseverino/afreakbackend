@@ -20,9 +20,29 @@ export const SETTINGS_KEYS = {
   SIZE_PRESETS: 'size_presets',
   /** Print dimensions per size label: { A4: { mm, in }, ... }. */
   SIZE_META: 'size_meta',
+  /** Homepage redesign (spec §7): JSON settings owned by /admin/homepage. */
+  ANNOUNCEMENT: 'announcement',
+  NAV: 'nav',
+  HOME_SECTIONS: 'home_sections',
+  PROMO_BANNER: 'promo_banner',
+  NEWSLETTER: 'newsletter',
+  BRAND: 'brand',
+  LISTING_PAGES: 'listing_pages',
   /** Bumped by every admin write that can change the storefront (§6). */
   CONTENT_VERSION: 'content_version',
 };
+
+/** Keys owned by the homepage manager (single source for API + admin). */
+export const HOMEPAGE_SETTINGS_KEYS = [
+  SETTINGS_KEYS.ANNOUNCEMENT,
+  SETTINGS_KEYS.NAV,
+  SETTINGS_KEYS.HOME_SECTIONS,
+  SETTINGS_KEYS.PROMO_BANNER,
+  SETTINGS_KEYS.NEWSLETTER,
+  SETTINGS_KEYS.FOOTER,
+  SETTINGS_KEYS.BRAND,
+  SETTINGS_KEYS.LISTING_PAGES,
+];
 
 /** Keys the admin settings endpoint may read/write. */
 export const EDITABLE_SETTINGS_KEYS = [
@@ -37,6 +57,7 @@ export const EDITABLE_SETTINGS_KEYS = [
   SETTINGS_KEYS.CURRENCY,
   SETTINGS_KEYS.SIZE_PRESETS,
   SETTINGS_KEYS.SIZE_META,
+  ...HOMEPAGE_SETTINGS_KEYS,
 ];
 
 /** Keys returned by the public storefront settings endpoint. */
@@ -51,6 +72,7 @@ export const PUBLIC_SETTINGS_KEYS = [
   SETTINGS_KEYS.CURRENCY,
   SETTINGS_KEYS.SIZE_PRESETS,
   SETTINGS_KEYS.SIZE_META,
+  ...HOMEPAGE_SETTINGS_KEYS,
 ];
 
 export default SETTINGS_KEYS;

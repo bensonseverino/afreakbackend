@@ -51,6 +51,8 @@ const EMPTY = {
   categoryId: null,
   status: "draft",
   isNew: false,
+  badgeText: null,
+  newSort: null,
   featured: false,
   customizable: false,
   printAddonCents: 0,
@@ -269,6 +271,8 @@ export default function ProductEditor() {
       categoryId: form.categoryId ? Number(form.categoryId) : null,
       status: form.status,
       isNew: !!form.isNew,
+      badgeText: form.badgeText || null,
+      newSort: form.newSort === "" || form.newSort == null ? null : Number(form.newSort),
       featured: !!form.featured,
       customizable: !!form.customizable,
       printAddonCents: Number(form.printAddonCents) || 0,
@@ -589,6 +593,23 @@ export default function ProductEditor() {
           <div className="flex flex-wrap items-end gap-4">
             <Checkbox label="New" checked={form.isNew} onChange={(e) => update({ isNew: e.target.checked })} />
             <Checkbox label="Featured" checked={form.featured} onChange={(e) => update({ featured: e.target.checked })} />
+          </div>
+          <div className="flex flex-wrap items-end gap-4 lg:col-span-2">
+            <Field label="Badge text (overrides the automatic badge)">
+              <TextInput
+                value={form.badgeText ?? ""}
+                maxLength={16}
+                placeholder="Limited"
+                onChange={(e) => update({ badgeText: e.target.value || null })}
+              />
+            </Field>
+            <Field label="New arrivals order" hint="Lower numbers appear first; blank = newest first">
+              <TextInput
+                type="number"
+                value={form.newSort ?? ""}
+                onChange={(e) => update({ newSort: e.target.value === "" ? null : Number(e.target.value) })}
+              />
+            </Field>
           </div>
           {selectedChart && (
             <div className="overflow-x-auto border border-line lg:col-span-2">

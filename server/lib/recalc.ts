@@ -37,12 +37,24 @@ const RATING_SQL = `
     )
 `;
 
+const DISCOUNT_SQL = `
+  UPDATE products SET has_discount = CASE
+    WHEN old_price_cents IS NOT NULL OR EXISTS (
+      SELECT 1 FROM product_variants v
+       WHERE v.product_id = products.id
+         AND v.compare_at_price_cents IS NOT NULL
+         AND v.compare_at_price_cents > v.price_cents)
+    THEN 1 ELSE 0 END
+`;
+
 export async function recalcProductDenorm(env: Env, productId?: number): Promise<void> {
   if (productId != null) {
     await run(env.DB, `${RANGE_SQL} WHERE id = ?`, [productId]);
     await run(env.DB, `${RATING_SQL} WHERE id = ?`, [productId]);
+    await run(env.DB, `${DISCOUNT_SQL} WHERE id = ?`, [productId]);
     return;
   }
   await run(env.DB, RANGE_SQL);
   await run(env.DB, RATING_SQL);
+  await run(env.DB, DISCOUNT_SQL);
 }

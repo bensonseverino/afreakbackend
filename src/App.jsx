@@ -28,7 +28,7 @@ const Subscribers = lazy(() => import("./admin/Subscribers"));
 const Customers = lazy(() => import("./admin/Customers"));
 const CustomerDetail = lazy(() => import("./admin/CustomerDetail"));
 const Promos = lazy(() => import("./admin/Promos"));
-const ContentAdmin = lazy(() => import("./admin/ContentAdmin"));
+const HomepageAdmin = lazy(() => import("./admin/HomepageAdmin"));
 const SettingsAdmin = lazy(() => import("./admin/SettingsAdmin"));
 const Diagnostics = lazy(() => import("./admin/Diagnostics"));
 
@@ -93,10 +93,11 @@ export default function App() {
           <Route path="customers" element={<Page><Customers /></Page>} />
           <Route path="customers/:id" element={<Page><CustomerDetail /></Page>} />
           <Route path="promos" element={<Page><Promos /></Page>} />
-          <Route path="content" element={<Page><ContentAdmin /></Page>} />
+          <Route path="homepage" element={<Page><HomepageAdmin /></Page>} />
           <Route path="settings" element={<Page><SettingsAdmin /></Page>} />
           <Route path="diagnostics" element={<Page><Diagnostics /></Page>} />
         </Route>
+        <Route path="/admin/content" element={<Navigate to="/admin/homepage" replace />} />
         <Route path="/admin/*" element={<Navigate to="/admin" replace />} />
       </Routes>
     </ToastProvider>

@@ -80,6 +80,7 @@ app.get("/", async (c) => {
   const status = c.req.query("status");
   const category = c.req.query("category");
   const stock = c.req.query("stock");
+  const filter = c.req.query("filter");
   const page = Math.max(1, Number.parseInt(c.req.query("page") ?? "1", 10) || 1);
   const limit = Math.min(60, Math.max(1, Number.parseInt(c.req.query("limit") ?? "20", 10) || 20));
 
@@ -97,6 +98,7 @@ app.get("/", async (c) => {
     where.push("(p.name LIKE ? OR p.slug LIKE ?)");
     params.push(`%${q}%`, `%${q}%`);
   }
+  if (filter === "new") where.push("p.is_new = 1");
   if (stock === "out") {
     where.push(
       "(SELECT COALESCE(SUM(stock), 0) FROM product_variants WHERE product_id = p.id) = 0",
@@ -220,6 +222,8 @@ const productSchema = z.object({
   categoryId: z.coerce.number().int().positive().nullable().optional(),
   status: z.enum(STATUSES).default("draft"),
   isNew: z.boolean().optional(),
+  badgeText: z.string().trim().max(16).nullable().optional(),
+  newSort: z.coerce.number().int().nullable().optional(),
   featured: z.boolean().optional(),
   customizable: z.boolean().optional(),
   printAddonCents: z.coerce.number().int().min(0).optional(),
@@ -472,7 +476,7 @@ app.post("/", async (c) => {
       sql: `INSERT INTO products
               (slug, name, short_description, description, price_cents, old_price_cents, category_id,
                status, is_new, is_featured, customizable, print_addon_cents, size_chart_id, features_json,
-               seo_title, seo_description, size_type)
+               seo_title, seo_description, size_type, badge_text, new_sort)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         slug,
@@ -492,7 +496,20 @@ app.post("/", async (c) => {
         input.seoTitle ? cleanText(input.seoTitle, 200) : null,
         input.seoDescription ? cleanText(input.seoDescription, 400) : null,
         input.sizeType ?? "apparel",
+        input.badgeText ?? null,
+        input.newSort ?? null,
       ],
+    },
+    {
+      sql: `UPDATE products SET has_discount = CASE
+              WHEN old_price_cents IS NOT NULL OR EXISTS (
+                SELECT 1 FROM product_variants v
+                 WHERE v.product_id = products.id
+                   AND v.compare_at_price_cents IS NOT NULL
+                   AND v.compare_at_price_cents > v.price_cents)
+              THEN 1 ELSE 0 END
+             WHERE id = (SELECT id FROM products WHERE slug = ?)`,
+      params: [slug],
     },
   ];
 
@@ -521,7 +538,15 @@ app.put("/:id", async (c) => {
               slug = ?, name = ?, short_description = ?, description = ?, price_cents = ?,
               old_price_cents = ?, category_id = ?, status = ?, is_new = ?, is_featured = ?,
               customizable = ?, print_addon_cents = ?, size_chart_id = ?, features_json = ?, seo_title = ?,
-              seo_description = ?, size_type = ?, updated_at = datetime('now')
+              seo_description = ?, size_type = ?, badge_text = ?, new_sort = ?,
+              has_discount = CASE
+                WHEN old_price_cents IS NOT NULL OR EXISTS (
+                  SELECT 1 FROM product_variants v
+                   WHERE v.product_id = products.id
+                     AND v.compare_at_price_cents IS NOT NULL
+                     AND v.compare_at_price_cents > v.price_cents)
+                THEN 1 ELSE 0 END,
+              updated_at = datetime('now')
             WHERE id = ?`,
       params: [
         slug,
@@ -541,6 +566,8 @@ app.put("/:id", async (c) => {
         input.seoTitle ? cleanText(input.seoTitle, 200) : null,
         input.seoDescription ? cleanText(input.seoDescription, 400) : null,
         input.sizeType ?? "apparel",
+        input.badgeText ?? null,
+        input.newSort ?? null,
         id,
       ],
     },
@@ -689,6 +716,8 @@ app.get("/:id", async (c) => {
     description: product.description,
     price_cents: product.price_cents,
     old_price_cents: product.old_price_cents,
+    badgeText: product.badge_text ?? null,
+    newSort: product.new_sort ?? null,
     sizeType: product.size_type ?? "apparel",
     priceFromCents: product.price_from_cents ?? product.price_cents,
     priceToCents: product.price_to_cents ?? product.price_cents,

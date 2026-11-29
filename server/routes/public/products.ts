@@ -17,10 +17,11 @@ const app = new Hono<AppEnv>();
 const listQuery = z.object({
   category: z.string().trim().min(1).max(80).optional(),
   q: z.string().trim().max(120).optional(),
-  sort: z.enum(["popular", "newest", "price_asc", "price_desc"]).optional(),
+  sort: z.enum(["popular", "newest", "price_asc", "price_desc", "discount"]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(48).default(12),
   new: z.string().optional(),
+  onSale: z.string().optional(),
   featured: z.string().optional(),
   customizable: z.string().optional(),
   minPrice: z.coerce.number().int().min(0).optional(),
@@ -36,6 +37,11 @@ const SORTS: Record<string, string> = {
   newest: "p.created_at DESC, p.id DESC",
   price_asc: "COALESCE(p.price_from_cents, p.price_cents) ASC, p.id DESC",
   price_desc: "COALESCE(p.price_from_cents, p.price_cents) DESC, p.id DESC",
+  discount: `CASE WHEN p.old_price_cents IS NOT NULL AND p.old_price_cents > 0
+                   THEN (p.old_price_cents - COALESCE(p.price_from_cents, p.price_cents)) * 100 / p.old_price_cents
+                   ELSE 0 END DESC, p.id DESC`,
+  // `new=1` is ordered by the editor's new_sort, then by newest.
+  arrivals: "(p.new_sort IS NULL), p.new_sort, p.created_at DESC, p.id DESC",
 };
 
 function csv(value: string | undefined): string[] {
@@ -65,6 +71,7 @@ app.get("/", async (c) => {
     params.push(`%${q.q}%`, `%${q.q}%`);
   }
   if (q.new === "1") where.push("p.is_new = 1");
+  if (q.onSale === "1") where.push("p.has_discount = 1");
   if (q.featured === "1") where.push("p.is_featured = 1");
   if (q.customizable === "1") where.push("p.customizable = 1");
   if (q.minPrice != null) {
@@ -106,10 +113,14 @@ app.get("/", async (c) => {
   );
 
   const offset = (q.page - 1) * q.limit;
+  // Preset `/new` honours the editor's manual order unless the shopper sorts.
+  const orderBy = q.new === "1" && !q.sort
+    ? SORTS.arrivals
+    : SORTS[q.sort ?? "popular"];
   const rows = await listCardRows(c.env, {
     where,
     params,
-    orderBy: SORTS[q.sort ?? "popular"],
+    orderBy,
     limit: q.limit,
     offset,
   });

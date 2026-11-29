@@ -34,7 +34,7 @@ export default function Products() {
   const toast = useToast();
   const navigate = useNavigate();
 
-  const [filters, setFilters] = useState({ q: "", status: "", category: "", stock: "", page: 1 });
+  const [filters, setFilters] = useState({ q: "", status: "", category: "", stock: "", filter: "", page: 1 });
   const [selected, setSelected] = useState([]);
   const [confirm, setConfirm] = useState(null);
 
@@ -122,6 +122,12 @@ export default function Products() {
                 {c.name}
               </option>
             ))}
+          </Select>
+        </Field>
+        <Field label="Flag">
+          <Select value={filters.filter} onChange={(e) => set("filter", e.target.value)}>
+            <option value="">All products</option>
+            <option value="new">New arrivals only</option>
           </Select>
         </Field>
         <Field label="Stock">

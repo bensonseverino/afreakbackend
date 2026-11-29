@@ -35,6 +35,13 @@ UPDATE products SET
   review_count = (
     SELECT COUNT(*) FROM reviews r
      WHERE r.product_id = products.id AND r.status = 'approved');
+UPDATE products SET has_discount = CASE
+  WHEN old_price_cents IS NOT NULL OR EXISTS (
+    SELECT 1 FROM product_variants v
+     WHERE v.product_id = products.id
+       AND v.compare_at_price_cents IS NOT NULL
+       AND v.compare_at_price_cents > v.price_cents)
+  THEN 1 ELSE 0 END;
 SELECT COUNT(*) AS products FROM products;
 `;
 

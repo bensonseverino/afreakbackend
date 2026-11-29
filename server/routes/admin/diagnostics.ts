@@ -3,7 +3,7 @@ import type { AppEnv } from "../../env";
 import { count, first } from "../../lib/db";
 import { ok } from "../../lib/http";
 import { getIdentity } from "../../lib/identity";
-import { fetchHeroSlides, fetchLookbookItems } from "../../lib/contentQueries";
+import { fetchCollections, fetchHeroSlides, fetchLookbookItems } from "../../lib/contentQueries";
 import { getSettings } from "../../lib/settings";
 import { serializeHeroSlide, serializeLookbookItem, serializeSettings } from "../../serializers";
 import { setNoStore } from "../../middleware/cache";
@@ -87,7 +87,34 @@ app.get("/", requireOwner, async (c) => {
   const serializedHeroes = heroRows.map(serializeHeroSlide);
   const serializedLookbook = lookbookRows.map(serializeLookbookItem);
 
+  // Homepage redesign sections (spec §9 diagnostics rows).
+  const collectionRows = await fetchCollections(env);
+  const homepageSettings = await getSettings(env, [
+    "announcement", "nav", "promo_banner", "newsletter", "footer", "brand", "listing_pages", "home_sections",
+  ]);
+  const settingPresent = (key: string, field?: string) => {
+    const raw = homepageSettings[key];
+    if (!raw || typeof raw !== "object") return 0;
+    if (!field) return 1;
+    const value = (raw as Record<string, unknown>)[field];
+    return value == null || value === "" || value === false ? 0 : 1;
+  };
+
   const modules: ModuleStatus[] = [
+    ...([
+      { key: "announcement", label: "Announcement", api: "/api/shell → announcement", dbCount: settingPresent("announcement", "text"), publicCount: settingPresent("announcement", "text") },
+      { key: "nav", label: "Navigation", api: "/api/shell → nav", dbCount: settingPresent("nav"), publicCount: settingPresent("nav") },
+      { key: "collections", label: "Featured collections", api: "/api/home → collections.tiles", dbCount: collectionRows.length, publicCount: collectionRows.length },
+      { key: "promoBanner", label: "Promo banner", api: "/api/home → promoBanner", dbCount: settingPresent("promo_banner", "title"), publicCount: settingPresent("promo_banner", "title") },
+      { key: "newsletter", label: "Newsletter", api: "/api/home → newsletter", dbCount: settingPresent("newsletter", "title"), publicCount: settingPresent("newsletter", "title") },
+      { key: "brand", label: "Brand", api: "/api/shell → brand", dbCount: settingPresent("brand", "name"), publicCount: settingPresent("brand", "name") },
+      { key: "listingPages", label: "Listing pages", api: "/api/shell → listingPages", dbCount: settingPresent("listing_pages"), publicCount: settingPresent("listing_pages") },
+      { key: "shell", label: "Shell endpoint", api: "/api/shell", dbCount: 1, publicCount: 1 },
+    ] as Array<{ key: string; label: string; api: string; dbCount: number; publicCount: number }>).map((row) => ({
+      ...row,
+      status: status(row.dbCount, row.publicCount, null),
+      note: null,
+    })),
     {
       key: "heroSlides",
       label: "Hero slides",

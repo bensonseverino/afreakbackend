@@ -8,6 +8,12 @@ import { parseJson, cleanText } from "../../lib/validate";
 import { imageShape } from "../../lib/media";
 import { touchContentStatement } from "../../lib/contentVersion";
 import { setNoStore } from "../../middleware/cache";
+import { getSetting, putSetting } from "../../lib/settings";
+import {
+  heroSlideSchema,
+  collectionSchema,
+  homeSettingsSchemas,
+} from "../../../shared/homeSchemas.js";
 
 const app = new Hono<AppEnv>();
 
@@ -17,8 +23,12 @@ app.get("/", async (c) => {
   const [heroes, lookbook] = await Promise.all([
     all<Record<string, unknown>>(
       c.env.DB,
-      `SELECT h.*, m.key, m.alt, m.width, m.height
-         FROM hero_slides h LEFT JOIN media m ON m.id = h.media_id
+      `SELECT h.*, m.key, m.alt, m.width, m.height,
+              mm.key AS mobile_key, mm.alt AS mobile_alt,
+              mm.width AS mobile_width, mm.height AS mobile_height
+         FROM hero_slides h
+         LEFT JOIN media m ON m.id = h.media_id
+         LEFT JOIN media mm ON mm.id = h.mobile_media_id
         ORDER BY h.sort, h.id`,
     ),
     all<Record<string, unknown>>(
@@ -41,6 +51,12 @@ app.get("/", async (c) => {
       image: imageShape(
         h.key ? { key: h.key as string, alt: h.alt as string | null, width: h.width as number | null, height: h.height as number | null } : null,
       ),
+      mobileMediaId: h.mobile_media_id,
+      mobileImage: imageShape(
+        h.mobile_key ? { key: h.mobile_key as string, alt: h.mobile_alt as string | null, width: h.mobile_width as number | null, height: h.mobile_height as number | null } : null,
+      ),
+      overlayPct: h.overlay_pct ?? 40,
+      textTheme: h.text_theme ?? "light",
       sort: h.sort,
       active: !!h.active,
     })),
@@ -63,16 +79,7 @@ app.get("/", async (c) => {
 
 // --- Hero slides -----------------------------------------------------------
 
-const heroSchema = z.object({
-  eyebrow: z.string().trim().max(80).nullable().optional(),
-  title: z.string().trim().min(1).max(160),
-  subtitle: z.string().trim().max(400).nullable().optional(),
-  ctaLabel: z.string().trim().max(60).nullable().optional(),
-  ctaUrl: z.string().trim().max(300).nullable().optional(),
-  mediaId: z.string().max(80).nullable().optional(),
-  sort: z.coerce.number().int().optional(),
-  active: z.boolean().optional(),
-});
+const heroSchema = heroSlideSchema;
 
 app.post("/hero", async (c) => {
   setNoStore(c);
@@ -82,15 +89,19 @@ app.post("/hero", async (c) => {
 
   const res = await run(
     c.env.DB,
-    `INSERT INTO hero_slides (eyebrow, title, subtitle, cta_label, cta_url, media_id, sort, active)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO hero_slides (eyebrow, title, subtitle, cta_label, cta_url, media_id,
+                              mobile_media_id, overlay_pct, text_theme, sort, active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       b.eyebrow ?? null,
-      cleanText(b.title, 160),
+      cleanText(b.title, 80),
       b.subtitle ?? null,
       b.ctaLabel ?? null,
       b.ctaUrl ?? null,
       b.mediaId ?? null,
+      b.mobileMediaId ?? null,
+      b.overlayPct ?? 40,
+      b.textTheme ?? "light",
       b.sort ?? 0,
       b.active === false ? 0 : 1,
     ],
@@ -105,14 +116,18 @@ app.put("/hero/:id", async (c) => {
   await run(
     c.env.DB,
     `UPDATE hero_slides SET eyebrow = ?, title = ?, subtitle = ?, cta_label = ?, cta_url = ?,
-            media_id = ?, sort = ?, active = ? WHERE id = ?`,
+            media_id = ?, mobile_media_id = ?, overlay_pct = ?, text_theme = ?,
+            sort = ?, active = ? WHERE id = ?`,
     [
       b.eyebrow ?? null,
-      cleanText(b.title, 160),
+      cleanText(b.title, 80),
       b.subtitle ?? null,
       b.ctaLabel ?? null,
       b.ctaUrl ?? null,
       b.mediaId ?? null,
+      b.mobileMediaId ?? null,
+      b.overlayPct ?? 40,
+      b.textTheme ?? "light",
       b.sort ?? 0,
       b.active === false ? 0 : 1,
       id,
@@ -195,6 +210,123 @@ app.delete("/lookbook/:id", async (c) => {
   setNoStore(c);
   await run(c.env.DB, "DELETE FROM lookbook_items WHERE id = ?", [Number(c.req.param("id"))]);
   return ok(c, { deleted: true });
+});
+
+// --- Featured collections (bento tiles) ----------------------------------
+
+app.get("/collections", async (c) => {
+  setNoStore(c);
+  const rows = await all<Record<string, unknown>>(
+    c.env.DB,
+    `SELECT hc.*, c.slug AS category_slug,
+            m.key, m.alt, m.width, m.height
+       FROM home_collections hc
+       LEFT JOIN categories c ON c.id = hc.category_id
+       LEFT JOIN media m ON m.id = hc.media_id
+      ORDER BY hc.sort ASC, hc.id ASC LIMIT 12`,
+  );
+  return ok(c, {
+    collections: rows.map((row) => ({
+      id: row.id,
+      label: row.label,
+      categoryId: row.category_id,
+      categorySlug: row.category_slug,
+      linkUrl: row.link_url,
+      mediaId: row.media_id,
+      image: imageShape(
+        row.key ? { key: row.key as string, alt: row.alt as string | null, width: row.width as number | null, height: row.height as number | null } : null,
+      ),
+      buttonLabel: row.button_label,
+      sort: row.sort,
+      active: !!row.active,
+    })),
+  });
+});
+
+app.post("/collections", async (c) => {
+  setNoStore(c);
+  const b = await parseJson(c, collectionSchema);
+  const total = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM home_collections");
+  if (Number(total?.n ?? 0) >= 12) throw ApiError.conflict("Maximum of 12 collection tiles");
+  const res = await run(
+    c.env.DB,
+    `INSERT INTO home_collections (label, category_id, link_url, media_id, button_label, sort, active)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      cleanText(b.label, 60),
+      b.categoryId ?? null,
+      b.linkUrl ?? null,
+      b.mediaId ?? null,
+      b.buttonLabel ?? "Shop Now",
+      b.sort ?? 0,
+      b.active === false ? 0 : 1,
+    ],
+  );
+  return ok(c, { id: res.meta.last_row_id });
+});
+
+app.put("/collections/:id", async (c) => {
+  setNoStore(c);
+  const id = Number(c.req.param("id"));
+  const b = await parseJson(c, collectionSchema);
+  await run(
+    c.env.DB,
+    `UPDATE home_collections SET label = ?, category_id = ?, link_url = ?, media_id = ?,
+            button_label = ?, sort = ?, active = ? WHERE id = ?`,
+    [
+      cleanText(b.label, 60),
+      b.categoryId ?? null,
+      b.linkUrl ?? null,
+      b.mediaId ?? null,
+      b.buttonLabel ?? "Shop Now",
+      b.sort ?? 0,
+      b.active === false ? 0 : 1,
+      id,
+    ],
+  );
+  return ok(c, { id });
+});
+
+const reorderCollections = async (c: Context<AppEnv>) => {
+  setNoStore(c);
+  const body = await parseJson(c, z.object({ ids: z.array(z.coerce.number().int().positive()).max(20) }));
+  await batch(c.env.DB, [
+    ...body.ids.map((id, index) => ({ sql: "UPDATE home_collections SET sort = ? WHERE id = ?", params: [index, id] })),
+    touchContentStatement(),
+  ]);
+  return ok(c, { reordered: true });
+};
+app.post("/collections/reorder", reorderCollections);
+app.put("/collections/reorder", reorderCollections);
+
+app.delete("/collections/:id", async (c) => {
+  setNoStore(c);
+  await run(c.env.DB, "DELETE FROM home_collections WHERE id = ?", [Number(c.req.param("id"))]);
+  return ok(c, { deleted: true });
+});
+
+// --- Validated homepage settings ------------------------------------------
+
+/** GET/PUT /admin/content/settings/:key — only keys owned by the homepage UI. */
+app.get("/settings/:key", async (c) => {
+  setNoStore(c);
+  const key = c.req.param("key");
+  if (!(key in homeSettingsSchemas)) throw ApiError.notFound("Unknown homepage settings key");
+  return ok(c, await getSetting(c.env, key));
+});
+
+app.put("/settings/:key", async (c) => {
+  setNoStore(c);
+  const key = c.req.param("key");
+  const schema = homeSettingsSchemas[key as keyof typeof homeSettingsSchemas];
+  if (!schema) throw ApiError.notFound("Unknown homepage settings key");
+  const raw = await c.req.json().catch(() => null);
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw ApiError.validation(
+    Object.fromEntries(parsed.error.issues.map((issue) => [issue.path.join(".") || "_", issue.message])),
+  );
+  await putSetting(c.env, key, parsed.data);
+  return ok(c, parsed.data);
 });
 
 export default app;
