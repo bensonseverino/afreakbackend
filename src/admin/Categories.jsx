@@ -90,7 +90,7 @@ export default function Categories() {
       {list.isLoading && <Spinner />}
 
       {rows.length > 0 && (
-        <Table head={["Order", "Name", "Slug", "Products", ""]}>
+        <Table head={["Order", "Name", "Slug", "In menu", "Products", ""]}>
           {rows.map((c, i) => (
             <tr key={c.id} className="border-b border-line last:border-0">
               <td className="px-4 py-3">
@@ -110,7 +110,7 @@ export default function Categories() {
                     defaultValue={c.name}
                     onKeyDown={(e) => {
                       if (e.key === "Enter")
-                        update.mutate({ id: c.id, body: { name: e.target.value, slug: c.slug, sort: c.sort } });
+                        update.mutate({ id: c.id, body: { name: e.target.value, slug: c.slug, sort: c.sort, showInMenu: c.showInMenu } });
                       if (e.key === "Escape") setEditing(null);
                     }}
                   />
@@ -119,6 +119,14 @@ export default function Categories() {
                 )}
               </td>
               <td className="px-4 py-3 text-stone">{c.slug}</td>
+              <td className="px-4 py-3">
+                <button
+                  className="label border border-line px-2 py-1 text-graphite hover:border-ink hover:text-ink"
+                  onClick={() => update.mutate({ id: c.id, body: { ...c, showInMenu: !c.showInMenu } })}
+                >
+                  {c.showInMenu ? "Shown" : "Hidden"}
+                </button>
+              </td>
               <td className="px-4 py-3">{c.productCount}</td>
               <td className="px-4 py-3">
                 <div className="flex justify-end gap-1">

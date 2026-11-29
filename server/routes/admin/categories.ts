@@ -15,7 +15,7 @@ type CategoryRow = {
   slug: string;
   name: string;
   image_media_id: string | null;
-  sort: number;
+  sort: number;  show_in_menu: number;
   image_key: string | null;
   image_alt: string | null;
   image_width: number | null;
@@ -24,7 +24,7 @@ type CategoryRow = {
 };
 
 const SELECT = `
-  SELECT c.id, c.slug, c.name, c.image_media_id, c.sort,
+  SELECT c.id, c.slug, c.name, c.image_media_id, c.sort, c.show_in_menu,
          m.key AS image_key, m.alt AS image_alt, m.width AS image_width, m.height AS image_height,
          (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count
     FROM categories c LEFT JOIN media m ON m.id = c.image_media_id`;
@@ -40,7 +40,7 @@ function shape(r: CategoryRow) {
         ? { key: r.image_key, alt: r.image_alt, width: r.image_width, height: r.image_height }
         : null,
     ),
-    sort: r.sort,
+    sort: r.sort,    showInMenu: r.show_in_menu !== 0,
     productCount: Number(r.product_count ?? 0),
   };
 }
@@ -55,7 +55,7 @@ const upsertSchema = z.object({
   name: z.string().trim().min(1).max(80),
   slug: z.string().trim().max(80).optional(),
   imageMediaId: z.string().max(80).nullable().optional(),
-  sort: z.coerce.number().int().optional(),
+  sort: z.coerce.number().int().optional(),  showInMenu: z.boolean().optional(),
 });
 
 app.post("/", async (c) => {
@@ -69,8 +69,8 @@ app.post("/", async (c) => {
 
   const res = await run(
     c.env.DB,
-    "INSERT INTO categories (slug, name, image_media_id, sort) VALUES (?, ?, ?, ?)",
-    [slug, cleanText(body.name, 80), body.imageMediaId ?? null, body.sort ?? 0],
+    "INSERT INTO categories (slug, name, image_media_id, sort, show_in_menu) VALUES (?, ?, ?, ?, ?)",
+    [slug, cleanText(body.name, 80), body.imageMediaId ?? null, body.sort ?? 0, body.showInMenu === false ? 0 : 1],
   );
   const row = await first<CategoryRow>(c.env.DB, `${SELECT} WHERE c.id = ?`, [
     res.meta.last_row_id,
@@ -95,8 +95,8 @@ app.put("/:id", async (c) => {
 
   await run(
     c.env.DB,
-    "UPDATE categories SET slug = ?, name = ?, image_media_id = ?, sort = ? WHERE id = ?",
-    [slug, cleanText(body.name, 80), body.imageMediaId ?? null, body.sort ?? 0, id],
+    "UPDATE categories SET slug = ?, name = ?, image_media_id = ?, sort = ?, show_in_menu = ? WHERE id = ?",
+    [slug, cleanText(body.name, 80), body.imageMediaId ?? null, body.sort ?? 0, body.showInMenu === false ? 0 : 1, id],
   );
   const row = await first<CategoryRow>(c.env.DB, `${SELECT} WHERE c.id = ?`, [id]);
   return ok(c, row ? shape(row) : null);

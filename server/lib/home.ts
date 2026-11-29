@@ -53,6 +53,7 @@ export async function shellCategories(env: Env) {
        FROM categories c
        LEFT JOIN products p ON p.category_id = c.id AND p.status = 'published'
        LEFT JOIN media m ON m.id = c.image_media_id
+      WHERE c.show_in_menu = 1
       GROUP BY c.id
       ORDER BY c.sort ASC, c.name ASC
       LIMIT 24`,

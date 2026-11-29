@@ -29,6 +29,7 @@ app.get("/", async (c) => {
             (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id AND p.status = 'published') AS product_count
        FROM categories c
        LEFT JOIN media m ON m.id = c.image_media_id
+      WHERE c.show_in_menu = 1
       ORDER BY c.sort, c.name`,
   );
 
