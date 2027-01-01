@@ -1,9 +1,8 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../../env";
 import { run } from "../../lib/db";
-import { verifyTransaction, type PaystackTransaction } from "../../lib/paystack";
-import { finalizePaidOrder, findOrderByReference } from "../../lib/orderPayment";
-import { verifyPaystackSignature, verifyLegacyPaystackSignature } from "../../../shared/paystackSignature.js";
+import { finalizePaidOrder, recordPaymentEvent } from "../../lib/payments";
+import { verifyPaystackWebhook } from "../../lib/paystackSig";
 
 const app = new Hono<AppEnv>();
 const MAX_BYTES = 64 * 1024;
@@ -15,16 +14,20 @@ function unauthorized() {
   });
 }
 
-async function fingerprint(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
+/**
+ * Defensive redirect (spec 0A): a browser GET reaching the webhook URL (e.g.
+ * an old dashboard callback setting) must never be processed as a webhook.
+ */
+app.get("/paystack", (c) => {
+  const query = c.req.raw.url.split("?")[1] ?? "";
+  const location = `/checkout/payment${query ? `?${query}` : ""}`;
+  return c.redirect(location, 302);
+});
 
 /**
  * POST /api/webhooks/paystack
- * Signature is checked against the RAW bytes before any JSON parsing.
- * `charge.success` is the only event that can finalise an order, and only
- * after a server-side verify call confirms amount/currency/reference.
+ * Signature is checked against RAW bytes before any JSON parsing. Returns 200
+ * fast and processes inside waitUntil; duplicate deliveries are idempotent.
  */
 app.post("/paystack", async (c) => {
   const length = Number(c.req.header("content-length") ?? 0);
@@ -33,68 +36,109 @@ app.post("/paystack", async (c) => {
   const raw = new Uint8Array(await c.req.raw.arrayBuffer());
   if (raw.byteLength > MAX_BYTES) return unauthorized();
 
-  const currentHeader = c.req.header("Paystack-Signature");
-  let verified = false;
-  if (currentHeader) {
-    const result = await verifyPaystackSignature(raw, currentHeader, {
-      webhookSecret: c.env.PAYSTACK_WEBHOOK_SECRET,
-    });
-    verified = result.ok;
-  } else {
-    verified = (await verifyLegacyPaystackSignature(raw, c.req.header("x-paystack-signature"), c.env.PAYSTACK_SECRET_KEY)).ok;
+  const verified = await verifyPaystackWebhook(raw, c.req.raw.headers, c.env);
+  if (!verified) {
+    console.warn("[webhooks/paystack] invalid_signature");
+    return unauthorized();
   }
-  if (!verified) return unauthorized();
 
-  let event: Record<string, unknown>;
+  let payload: Record<string, unknown>;
   try {
-    event = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>;
+    payload = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>;
   } catch {
     return new Response(null, { status: 400 });
   }
 
-  const eventId = String(event.id ?? (await fingerprint(raw))).slice(0, 200);
-  const eventType = String(event.event ?? "unknown").slice(0, 80);
-  const data = (event.data ?? {}) as Record<string, unknown>;
+  const data = (payload.data && typeof payload.data === "object"
+    ? (payload.data as Record<string, unknown>)
+    : {}) as Record<string, unknown>;
+  const event = String(payload.event ?? "unknown").slice(0, 80);
   const reference = String(data.reference ?? "").slice(0, 100);
+  const txnId = data.id != null ? String(data.id) : "";
+  const eventKey = `${event}:${txnId || reference || "no-id"}`;
 
-  // Idempotent ledger: a replayed delivery must not finalise twice.
-  const inserted = await run(
-    c.env.DB,
-    `INSERT OR IGNORE INTO webhook_events (id, provider, type, subject_id, received_at, result)
-     VALUES (?, 'paystack', ?, ?, datetime('now'), 'received')`,
-    [eventId, eventType, reference || null],
+  c.executionCtx.waitUntil(
+    processEvent(c.env, { eventKey, event, reference, data }).catch((error) => {
+      console.error("[webhooks/paystack] processing failed", {
+        event,
+        reference,
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+    }),
   );
-  if (Number(inserted.meta?.changes ?? 0) === 0) {
-    return c.json({ received: true, duplicate: true });
-  }
+
+  return c.json({ received: true }, 200);
+});
+
+/** HEAD/PUT/DELETE/etc. → 405; GET is handled above. */
+app.all("/paystack", (c) => c.json({ error: { code: "METHOD_NOT_ALLOWED", message: "Method not allowed" } }, 405));
+
+async function processEvent(
+  env: AppEnv["Bindings"],
+  input: { eventKey: string; event: string; reference: string; data: Record<string, unknown> },
+) {
+  const { eventKey, event, reference, data } = input;
+  const inserted = await run(
+    env.DB,
+    `INSERT OR IGNORE INTO payment_events (event_key, event, reference, status, received_at)
+     VALUES (?, ?, ?, 'received', datetime('now'))`,
+    [eventKey, event, reference || null],
+  );
+  if (Number(inserted.meta?.changes ?? 0) === 0) return; // duplicate delivery
 
   try {
-    if (eventType === "charge.success" && reference) {
-      const order = await findOrderByReference(c.env, reference);
-      if (order && order.payment_status !== "paid") {
-        // High assurance: re-verify from Paystack before changing the order.
-        let transaction: PaystackTransaction | null = null;
-        try {
-          transaction = await verifyTransaction(c.env, reference);
-        } catch {
-          // Temporary provider failure: let Paystack retry this delivery.
-          await run(c.env.DB, "UPDATE webhook_events SET result = ? WHERE id = ?", ["retry", eventId]);
-          return new Response(null, { status: 500 });
-        }
-        if (transaction) {
-          const result = await finalizePaidOrder(c.env, order, transaction);
-          await run(c.env.DB, "UPDATE webhook_events SET result = ? WHERE id = ?", [
-            result.paid ? (result.alreadyPaid ? "duplicate" : "paid") : "mismatch",
-            eventId,
-          ]);
+    if (event === "charge.success" && reference) {
+      const result = await finalizePaidOrder(env, reference, "webhook");
+      await recordPaymentEvent(env, {
+        eventKey,
+        event,
+        reference,
+        status: result.status === "unknown" ? "ignored" : "processed",
+      });
+      return;
+    }
+
+    // Refund/dispute events update payment state for admin visibility (phase 2 handles full refunds).
+    if (
+      event.startsWith("refund.") ||
+      event.startsWith("charge.dispute.")
+    ) {
+      const refundStatus =
+        event === "refund.processed" || event === "refund.successful"
+          ? "refunded"
+          : event === "refund.failed"
+            ? "failed"
+            : null;
+      if (refundStatus && reference) {
+        await run(
+          env.DB,
+          `UPDATE payments SET status = ?, flag_note = ?, updated_at = datetime('now')
+            WHERE reference = ?`,
+          [refundStatus === "refunded" ? "refunded" : "success", event, reference],
+        );
+        if (refundStatus === "refunded") {
+          await run(
+            env.DB,
+            `UPDATE orders SET payment_status = 'refunded', status = 'refunded', updated_at = datetime('now')
+              WHERE payment_reference = ?`,
+            [reference],
+          );
         }
       }
+      await recordPaymentEvent(env, { eventKey, event, reference, status: "processed" });
+      return;
     }
-    return c.json({ received: true });
-  } catch {
-    await run(c.env.DB, "UPDATE webhook_events SET result = ? WHERE id = ?", ["error", eventId]);
-    return new Response(null, { status: 500 });
+
+    await recordPaymentEvent(env, { eventKey, event, reference, status: "ignored" });
+  } catch (error) {
+    await recordPaymentEvent(env, {
+      eventKey,
+      event,
+      reference,
+      status: "failed",
+      error: error instanceof Error ? error.message : "processing error",
+    });
   }
-});
+}
 
 export default app;

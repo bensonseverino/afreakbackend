@@ -22,6 +22,9 @@
     "db:convert-prices": "node scripts/convert-prices.mjs",
     "check:cms": "node scripts/e2e-cms-check.mjs",
     "check:paystack": "node --test scripts/paystack-signature-test.mjs",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "simulate:webhook": "node scripts/simulate-paystack-webhook.mjs",
+    "paystack:sandbox": "node scripts/paystack-sandbox-check.mjs",
     "cf:types": "wrangler types",
     "deploy": "npm run build && wrangler pages deploy dist --project-name afreakcms"
   },

@@ -35,6 +35,7 @@ const DEFAULTS: SettingsValues = {
   footer: { blurb: "Technical details meet minimal aesthetics." },
   menu_feature: { eyebrow: "", title: "", url: "/shop?new=1", image: null },
   demo_payment: { enabled: false },
+  payments: { channels: [], paymentWindowMinutes: 60 },
 };
 
 export async function getSettings(env: Env, keys?: string[]): Promise<SettingsValues> {

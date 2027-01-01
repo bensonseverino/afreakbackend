@@ -7,6 +7,7 @@ import { getSetting, putSetting } from "../../lib/settings";
 import { requireOwner } from "../../middleware/auth";
 import { setNoStore } from "../../middleware/cache";
 import { EDITABLE_SETTINGS_KEYS } from "../../../shared/settingsKeys.js";
+import { serializePaymentsSettings } from "../../lib/paymentsSettings";
 
 const app = new Hono<AppEnv>();
 
@@ -31,7 +32,8 @@ app.put("/:key", requireOwner, async (c) => {
   const key = c.req.param("key");
   assertKey(key);
   const body = await parseJson(c, z.object({ value: z.unknown() }));
-  await putSetting(c.env, key, body.value);
+  const value = key === "payments" ? serializePaymentsSettings(body.value) : body.value;
+  await putSetting(c.env, key, value);
   return ok(c, await getSetting(c.env, key));
 });
 

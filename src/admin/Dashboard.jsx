@@ -86,8 +86,15 @@ export default function Dashboard() {
             <Link to="/admin/customers" className="block">
               <StatCard label="Pending accounts" value={pendingCount} sub="Awaiting approval" />
             </Link>
-            <StatCard label="Revenue" value={formatPrice(data.stats.revenueCents)} sub="Paid + pending" />
+            <StatCard label="Revenue" value={formatPrice(data.stats.revenueCents)} sub="Paid orders only" />
             <StatCard label="Orders" value={data.stats.orders} />
+            <Link to="/admin/orders" className="block">
+              <StatCard
+                label="Awaiting payment"
+                value={data.stats.awaitingPayment ?? 0}
+                sub="Unpaid pending orders"
+              />
+            </Link>
             <StatCard label="Avg order" value={formatPrice(data.stats.averageOrderCents)} />
             <StatCard label="Conversion" value={`${(data.stats.conversion * 100).toFixed(1)}%`} sub="Orders ÷ views" />
             <StatCard label="New messages" value={data.stats.newMessages} />
@@ -210,6 +217,27 @@ export default function Dashboard() {
                     {"★".repeat(r.rating)} · {r.author}
                   </span>
                   <span className="text-stone">{r.productName}</span>
+                </Link>
+              ))}
+            </Card>
+
+            <Card className="p-5">
+              <p className="label mb-3 text-stone">Payments needing attention</p>
+              {(data.needsAttention.flaggedPayments ?? []).length === 0 && (
+                <p className="text-[13px] text-stone">All good</p>
+              )}
+              {(data.needsAttention.flaggedPayments ?? []).map((p) => (
+                <Link
+                  key={p.reference}
+                  to={`/admin/orders/${p.orderId}`}
+                  className="flex items-center justify-between border-b border-line py-2 text-[13px] hover:text-ink"
+                >
+                  <span className="truncate pr-2 text-graphite">
+                    {p.orderNumber} · {p.flag || "FLAGGED"}
+                  </span>
+                  <span className="whitespace-nowrap text-danger">
+                    {formatPrice(p.amountCents, p.currency)}
+                  </span>
                 </Link>
               ))}
             </Card>

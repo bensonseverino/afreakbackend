@@ -12,6 +12,8 @@ const Shop = lazy(() => import("./storefront/Shop"));
 const Product = lazy(() => import("./storefront/Product"));
 const SizeGuide = lazy(() => import("./storefront/SizeGuide"));
 const Checkout = lazy(() => import("./storefront/Checkout"));
+const CheckoutPayment = lazy(() => import("./storefront/CheckoutPayment"));
+const OrderSuccess = lazy(() => import("./storefront/OrderSuccess"));
 const NotFound = lazy(() => import("./storefront/NotFound"));
 
 const Dashboard = lazy(() => import("./admin/Dashboard"));
@@ -72,6 +74,8 @@ export default function App() {
           <Route path="product/:slug" element={<Page><Product /></Page>} />
           <Route path="size-guide" element={<Page><SizeGuide /></Page>} />
           <Route path="checkout" element={<Page><Checkout /></Page>} />
+          <Route path="checkout/payment" element={<Page><CheckoutPayment /></Page>} />
+          <Route path="checkout/success" element={<Page><OrderSuccess /></Page>} />
           <Route path="*" element={<Page><NotFound /></Page>} />
         </Route>
 

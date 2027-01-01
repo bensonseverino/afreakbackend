@@ -273,6 +273,156 @@ function PaymentSettings() {
   );
 }
 
+/* ----------------------------------------------- Paystack settings */
+const PAYSTACK_CHANNELS = [
+  ["card", "Card"],
+  ["bank", "Bank"],
+  ["ussd", "USSD"],
+  ["qr", "QR"],
+  ["mobile_money", "Mobile money (M-PESA)"],
+  ["bank_transfer", "Bank transfer"],
+  ["apple_pay", "Apple Pay"],
+  ["google_pay", "Google Pay"],
+];
+
+function PaystackSettings() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const setting = useQuery({
+    queryKey: ["setting", "payments"],
+    queryFn: () => api("/admin/settings/payments").then((r) => r.data),
+  });
+  const health = useQuery({
+    queryKey: ["admin-payments-health"],
+    queryFn: () => api("/admin/payments/health").then((r) => r.data),
+    refetchOnWindowFocus: true,
+  });
+  const [value, setValue] = useState(null);
+  useEffect(() => {
+    if (setting.data !== undefined) {
+      setValue({
+        channels: Array.isArray(setting.data?.channels) ? setting.data.channels : [],
+        paymentWindowMinutes: Number(setting.data?.paymentWindowMinutes) || 60,
+      });
+    }
+  }, [setting.data]);
+
+  const save = useMutation({
+    mutationFn: (v) => api("/admin/settings/payments", { method: "PUT", body: { value: v } }),
+    onSuccess: () => {
+      toast.push("Payment settings saved");
+      qc.invalidateQueries({ queryKey: ["setting", "payments"] });
+      qc.invalidateQueries({ queryKey: ["admin-payments-health"] });
+      qc.invalidateQueries({ queryKey: ["payment-config"] });
+    },
+    onError: (e) => toast.push(e.message, "danger"),
+  });
+
+  const h = health.data;
+  const toggleChannel = (channel) => {
+    if (!value) return;
+    const has = value.channels.includes(channel);
+    setValue({
+      ...value,
+      channels: has ? value.channels.filter((c) => c !== channel) : [...value.channels, channel],
+    });
+  };
+
+  return (
+    <Card className="p-5 lg:col-span-2">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <p className="label text-graphite">Paystack payments</p>
+          {h?.mode && <Badge tone={h.mode === "live" ? "ok" : "warn"}>{h.mode.toUpperCase()}</Badge>}
+          {h?.mock && <Badge tone="stone">MOCK</Badge>}
+        </div>
+        <Button size="sm" variant="outline" onClick={() => save.mutate(value)} disabled={!value || save.isPending}>
+          Save
+        </Button>
+      </div>
+
+      {health.isLoading || !value ? (
+        <Spinner label="Loading payment status" />
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="space-y-3">
+            <div>
+              <p className="label mb-2 text-stone">Channels (none selected = Paystack dashboard default)</p>
+              <div className="flex flex-wrap gap-2">
+                {PAYSTACK_CHANNELS.map(([id, label]) => (
+                  <Checkbox
+                    key={id}
+                    label={label}
+                    checked={value.channels.includes(id)}
+                    onChange={() => toggleChannel(id)}
+                  />
+                ))}
+              </div>
+            </div>
+            <Field label="Payment window (minutes)" hint="How long an unpaid order reserves stock">
+              <TextInput
+                type="number"
+                min={5}
+                max={1440}
+                value={value.paymentWindowMinutes}
+                onChange={(e) =>
+                  setValue({ ...value, paymentWindowMinutes: Number(e.target.value) || 60 })
+                }
+              />
+            </Field>
+          </div>
+
+          <div className="space-y-2 text-[12px] text-graphite">
+            <p>
+              <span className="label text-stone">Secret key:</span>{" "}
+              <span className="font-mono">{h?.masked?.secretKey ?? "not set"}</span>
+            </p>
+            <p>
+              <span className="label text-stone">Public key:</span>{" "}
+              <span className="font-mono">{h?.masked?.publicKey ?? "not set"}</span>
+            </p>
+            <p>
+              <span className="label text-stone">Webhook signing secret:</span>{" "}
+              <span className="font-mono">{h?.masked?.webhookSigningSecret ?? "not set"}</span>
+            </p>
+            <div className="pt-1">
+              <p className="label text-stone">Webhook URL</p>
+              <div className="mt-1 flex items-center gap-2">
+                <code className="break-all text-[11px]">{h?.webhookUrl}</code>
+                <button
+                  type="button"
+                  className="label shrink-0 text-ink underline"
+                  onClick={() =>
+                    navigator.clipboard?.writeText(h?.webhookUrl ?? "").then(
+                      () => toast.push("Webhook URL copied"),
+                      () => toast.push("Copy failed", "danger"),
+                    )
+                  }
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+            <p>
+              <span className="label text-stone">Callback URL:</span>{" "}
+              <span className="break-all font-mono text-[11px]">{h?.callbackUrl}</span>
+            </p>
+            <p>
+              <span className="label text-stone">Last webhook:</span>{" "}
+              {h?.lastWebhook
+                ? `${h.lastWebhook.event} — ${h.lastWebhook.status} (${formatDateTime(h.lastWebhook.receivedAt)})`
+                : "none received"}
+            </p>
+            {!h?.ready && h?.checks?.find((c) => c.key === "keys") && (
+              <p className="text-danger">{h.checks.find((c) => c.key === "keys").detail}</p>
+            )}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 /* --------------------------------------------------- exchange rates */
 const RATE_ORDER = ["EUR", "USD", "GBP", "KES"];
 
@@ -524,6 +674,7 @@ export default function SettingsAdmin() {
         <SizeSettings />
         <SizeMetaSettings />
         <PaymentSettings />
+        <PaystackSettings />
         <ExchangeRatesCard />
         <PasswordCard />
       </div>

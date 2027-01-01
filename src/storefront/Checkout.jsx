@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
+import { useQuery } from "@tanstack/react-query";
 import { useQuote } from "../hooks/useStorefront";
-import { api } from "../lib/api";
+import { usePaystackCheckout } from "../hooks/usePaystackCheckout";
+import { acceptedMethodsText, getPaymentConfig, loadPaystackInline } from "../lib/payments";
 import { formatPrice } from "../lib/format";
 import { Spinner } from "../components/ui";
 import { useCart, useStore } from "./context";
@@ -36,13 +38,20 @@ export default function Checkout() {
     notes: "",
   });
   const [error, setError] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState(null);
-  const idempotencyKey = useRef(
-    typeof crypto !== "undefined" && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `order-${Date.now()}`,
-  );
+  const checkout = usePaystackCheckout();
+  const configQuery = useQuery({
+    queryKey: ["payment-config"],
+    queryFn: getPaymentConfig,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const config = configQuery.data;
+  const paymentReady = config?.ready === true;
+
+  // Prefetch the InlineJS chunk once the checkout page mounts.
+  if (typeof window !== "undefined") {
+    loadPaystackInline().catch(() => {});
+  }
 
   const items = cart.items.map((item) => ({ variantId: item.variantId, qty: item.qty }));
   const quoteQuery = useQuote({
@@ -72,61 +81,43 @@ export default function Checkout() {
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const response = await api("/orders", {
-        method: "POST",
-        headers: { "X-Idempotency-Key": idempotencyKey.current },
-        body: {
-          email: form.email.trim(),
-          phone: form.phone.trim() || undefined,
-          address: {
-            line1: form.line1.trim(),
-            line2: form.line2.trim() || undefined,
-            city: form.city.trim(),
-            postalCode: form.postalCode.trim(),
-            country: form.country.trim(),
-          },
-          deliveryMethod,
-          promoCode: promoCode.trim() || null,
-          items,
-          notes: form.notes.trim() || undefined,
-        },
-      });
-      setResult(response.data);
-      cart.clear();
-    } catch (err) {
-      setError(err.message || "Could not place the order.");
-    } finally {
-      setSubmitting(false);
+    if (!paymentReady) {
+      setError("Payments are temporarily unavailable.");
+      return;
     }
+
+    const payload = {
+      email: form.email.trim(),
+      phone: form.phone.trim() || undefined,
+      address: {
+        line1: form.line1.trim(),
+        line2: form.line2.trim() || undefined,
+        city: form.city.trim(),
+        postalCode: form.postalCode.trim(),
+        country: form.country.trim(),
+      },
+      deliveryMethod,
+      promoCode: promoCode.trim() || null,
+      items,
+      notes: form.notes.trim() || undefined,
+    };
+    const fingerprint = JSON.stringify({ items, email: form.email.trim() });
+    await checkout.pay({ payload, fingerprint });
   };
 
-  if (result) {
-    return (
-      <div className="mx-auto max-w-[620px] px-4 py-20 sm:px-6">
-        <p className="label mb-3 text-stone">Order received</p>
-        <h1 className="font-display text-[30px] font-extrabold uppercase tracking-tight">
-          Thank you
-        </h1>
-        <p className="mt-4 text-[14px] leading-relaxed text-graphite">
-          Your order <span className="text-ink">{result.number}</span> is confirmed. A receipt is on
-          its way to {result.email}.
+  const banner =
+    config?.ready && config.mode === "test" ? (
+      <div className="border border-warn bg-mist px-4 py-3 text-[12px] text-graphite">
+        <p className="label text-warn">TEST MODE — no real money is charged.</p>
+        {config.testCurrencyOverride && (
+          <p className="mt-1">TEST CURRENCY OVERRIDE: {config.testCurrencyOverride}</p>
+        )}
+        <p className="mt-2">
+          Test card: <span className="font-mono text-ink">4084 0840 8408 4081</span>, any future
+          expiry, CVV <span className="font-mono text-ink">408</span>.
         </p>
-        <div className="mt-6 border border-line p-5">
-          <div className="flex justify-between text-[14px]">
-            <span className="text-graphite">Total</span>
-            <span className="font-medium tabular-nums">
-              {formatPrice(result.totalCents, currency, locale)}
-            </span>
-          </div>
-        </div>
-        <Link to="/shop" className="label mt-8 inline-block bg-ink px-6 py-4 text-paper hover:bg-graphite">
-          Keep shopping
-        </Link>
       </div>
-    );
-  }
+    ) : null;
 
   if (!cart.items.length) {
     return (
@@ -148,6 +139,8 @@ export default function Checkout() {
       <h1 className="font-display text-[30px] font-extrabold uppercase tracking-tight sm:text-[38px]">
         Checkout
       </h1>
+
+      {banner && <div className="mt-6">{banner}</div>}
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
         <form onSubmit={submit} className="space-y-8">
@@ -280,17 +273,67 @@ export default function Checkout() {
             />
           </section>
 
-          {error && <p className="border border-danger px-4 py-3 text-[13px] text-danger">{error}</p>}
+          <section className="border border-line p-4">
+            <p className="label mb-2 flex items-center gap-2 text-ink">
+              <span aria-hidden="true">🔒</span> Pay securely with Paystack
+            </p>
+            <p className="text-[13px] text-graphite">
+              Accepted methods: {acceptedMethodsText(config?.channels)}
+            </p>
+            <p className="mt-2 text-[12px] text-stone">
+              You&apos;ll confirm payment in a secure Paystack window.
+            </p>
+          </section>
+
+          {(error || checkout.error) && (
+            <p aria-live="polite" className="border border-danger px-4 py-3 text-[13px] text-danger">
+              {error || checkout.error}
+            </p>
+          )}
+
+          {checkout.notice && (
+            <div aria-live="polite" className="border border-line bg-mist px-4 py-3 text-[13px] text-graphite">
+              <p>{checkout.notice}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => checkout.retry()}
+                  disabled={checkout.busy}
+                  className="label border border-ink bg-ink px-4 py-2 text-paper hover:bg-graphite disabled:opacity-40"
+                >
+                  TRY AGAIN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => checkout.reset()}
+                  className="label border border-line px-4 py-2 hover:border-ink"
+                >
+                  EDIT CART
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!configQuery.isLoading && !paymentReady && (
+            <p className="border border-warn px-4 py-3 text-[13px] text-warn">
+              Payments are temporarily unavailable.
+            </p>
+          )}
 
           <button
             type="submit"
-            disabled={submitting || hardIssue || !quote}
-            className="label w-full bg-ink px-6 py-4 text-paper hover:bg-graphite disabled:cursor-not-allowed disabled:bg-line disabled:text-stone"
+            disabled={checkout.busy || hardIssue || !quote || !paymentReady}
+            className="label h-14 w-full bg-ink px-6 text-paper hover:bg-graphite disabled:cursor-not-allowed disabled:bg-line disabled:text-stone"
           >
-            {submitting ? "Placing order…" : "Place order"}
+            {checkout.busy
+              ? "PREPARING PAYMENT…"
+              : quote
+                ? `PAY ${formatPrice(quote.totalCents, currency, locale)}`
+                : "PAY"}
           </button>
           <p className="text-center text-[11px] text-stone">
-            Prices are re-checked by the server before your order is created.
+            Prices are re-checked by the server before your order is created. Your bag is kept
+            until payment is confirmed.
           </p>
         </form>
 

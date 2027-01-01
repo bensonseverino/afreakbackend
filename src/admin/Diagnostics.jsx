@@ -52,6 +52,13 @@ export default function Diagnostics() {
     refetchOnWindowFocus: true,
   });
 
+  const paymentsHealth = useQuery({
+    queryKey: ["admin-payments-health"],
+    queryFn: () => api("/admin/payments/health").then((r) => r.data),
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+
   const recalc = useMutation({
     mutationFn: () => api("/admin/diagnostics/recalc", { method: "POST" }).then((r) => r.data),
     onSuccess: (data) => {
@@ -165,6 +172,47 @@ export default function Diagnostics() {
           The storefront must report the same D1 binding id hash and content version: open{" "}
           <span className="font-mono">/api/health</span> on the API origin and compare.
         </p>
+      </Card>
+
+      <Card className="mt-4 p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <p className="label text-graphite">Payments (Paystack)</p>
+            {paymentsHealth.data?.mode && (
+              <Badge tone={paymentsHealth.data.mode === "live" ? "ok" : "warn"}>
+                {paymentsHealth.data.mode.toUpperCase()}
+              </Badge>
+            )}
+            {paymentsHealth.data?.testCurrencyOverride && (
+              <Badge tone="warn">TEST CURRENCY: {paymentsHealth.data.testCurrencyOverride}</Badge>
+            )}
+          </div>
+          <Button variant="outline" size="sm" onClick={() => paymentsHealth.refetch()}>
+            REFRESH
+          </Button>
+        </div>
+        {paymentsHealth.isLoading && <Spinner label="Checking payments" />}
+        {paymentsHealth.isError && (
+          <p className="text-[13px] text-danger">{paymentsHealth.error?.message || "Unavailable"}</p>
+        )}
+        {paymentsHealth.data && (
+          <>
+            {(paymentsHealth.data.checks ?? []).map((check) => (
+              <div key={check.key} className="flex items-start justify-between gap-4 border-b border-line py-2 last:border-0">
+                <div>
+                  <p className="text-[13px] text-graphite">{check.label}</p>
+                  <p className="text-[12px] text-stone">{check.detail}</p>
+                </div>
+                {check.ok ? <Badge tone="ok">OK</Badge> : <Badge tone="danger">FAIL</Badge>}
+              </div>
+            ))}
+            <p className="mt-3 text-[12px] text-stone">
+              Key check: {paymentsHealth.data.ping?.ok ? "Paystack API reachable" : `failed (${paymentsHealth.data.ping?.errorCode || "unknown"})`}
+              {" · "}Flagged payments: {paymentsHealth.data.flaggedCount}
+              {" · "}Payment attempts: {paymentsHealth.data.paymentCount}
+            </p>
+          </>
+        )}
       </Card>
 
       <div className="mt-4">

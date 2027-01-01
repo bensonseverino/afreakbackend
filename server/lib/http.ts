@@ -22,7 +22,17 @@ export type ErrorCode =
   | "ACCOUNT_REJECTED"
   | "ACCOUNT_SUSPENDED"
   | "TOO_MANY_ATTEMPTS"
-  | "PASSWORD_CHANGE_REQUIRED";
+  | "PASSWORD_CHANGE_REQUIRED"
+  // Paystack payments
+  | "ORDER_NOT_FOUND"
+  | "ORDER_EXPIRED"
+  | "ORDER_ALREADY_PAID"
+  | "PAYMENTS_UNAVAILABLE"
+  | "PAYSTACK_CURRENCY_UNSUPPORTED"
+  | "PAYSTACK_UNAVAILABLE"
+  | "PAYSTACK_AUTH"
+  | "PAYSTACK_INVALID"
+  | "CONFIGURATION_ERROR";
 
 /** An error that maps cleanly onto the JSON error envelope. */
 export class ApiError extends Error {

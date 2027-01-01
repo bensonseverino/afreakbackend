@@ -37,3 +37,7 @@ backup-*.sql
 
 # Local e2e scratch artifacts (cookies, media ids, screenshots)
 .e2e-*
+
+# Secrets are never tracked
+*.pem
+!.dev.vars.example

@@ -1,0 +1,11 @@
+# Copy to .dev.vars (git-ignored) and fill with your Paystack TEST keys.
+# Never commit real values. Cloudflare Pages → Settings → Variables and Secrets:
+#   Preview (and Production while testing): PAYSTACK_PUBLIC_KEY, PAYSTACK_SECRET_KEY
+#   All: PAYSTACK_WEBHOOK_SIGNING_SECRET (generate per mode in the Paystack dashboard)
+PAYSTACK_PUBLIC_KEY=replace-with-your-test-public-key
+PAYSTACK_SECRET_KEY=replace-with-your-test-secret-key
+PAYSTACK_WEBHOOK_SIGNING_SECRET=replace-with-your-webhook-signing-secret
+
+# Local only (ignored in live mode / non-localhost):
+# PAYSTACK_MOCK=1
+# PAYSTACK_TEST_CURRENCY=NGN

@@ -52,6 +52,27 @@ test("missing webhook secret fails closed", async () => {
   assert.equal(result.ok, false);
 });
 
+test("a wrong signing secret is rejected", async () => {
+  const result = await verifyPaystackSignature(
+    new TextEncoder().encode(BODY),
+    headerFor(BODY, String(now), "whsec_other_secret"),
+    { webhookSecret: SECRET, now },
+  );
+  assert.equal(result.ok, false);
+});
+
+test("key rotation accepts when any v1 entry matches", async () => {
+  const good = createHmac("sha512", SECRET).update(`${now}.${BODY}`).digest("hex");
+  const bad = "0".repeat(128);
+  const header = `t=${now},v1=whk_old:${bad},v1=whk_new:${good}`;
+  const result = await verifyPaystackSignature(new TextEncoder().encode(BODY), header, {
+    webhookSecret: SECRET,
+    now,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.kid, "whk_new");
+});
+
 test("legacy x-paystack-signature verifies raw body with the secret key", async () => {
   const key = "sk_test_only_example";
   const legacy = createHmac("sha512", key).update(BODY).digest("hex");

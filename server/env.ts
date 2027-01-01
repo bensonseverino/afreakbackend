@@ -10,12 +10,23 @@ export type Env = {
   MEDIA: R2Bucket;
   SESSION_SECRET: string;
   TURNSTILE_SECRET?: string;
-  /** Paystack TEST secrets. Never expose these to the browser. */
+  /** Paystack secrets. Never expose these to the browser. */
   PAYSTACK_SECRET_KEY?: string;
+  /** Legacy name kept for deployments that have not yet rotated to PAYSTACK_WEBHOOK_SIGNING_SECRET. */
   PAYSTACK_WEBHOOK_SECRET?: string;
-  /** Optional: lets the API report the configured public key to the storefront. */
+  /** Newer `Paystack-Signature` signing secret (whsec_…), separate for test and live. */
+  PAYSTACK_WEBHOOK_SIGNING_SECRET?: string;
+  /** Browser-safe public key returned by GET /api/payments/config. */
   PAYSTACK_PUBLIC_KEY?: string;
   SITE_URL: string;
+  /** Minutes an unpaid order reserves stock. Defaults to 60. */
+  PAYMENT_WINDOW_MINUTES?: string;
+  /** Dev-only in-memory Paystack gateway (test mode + localhost only). */
+  PAYSTACK_MOCK?: string;
+  /** Default outcome for the mock gateway (success|failed|abandoned|pending-then-success|pending). */
+  PAYSTACK_MOCK_OUTCOME?: string;
+  /** Test-mode currency override without amount conversion (never in live mode). */
+  PAYSTACK_TEST_CURRENCY?: string;
   /** Dial code used when a phone number arrives without a country code. */
   DEFAULT_PHONE_COUNTRY?: string;
   CURRENCY: string;

@@ -4,8 +4,10 @@ import { Link, useParams } from "react-router";
 import { api } from "../lib/api";
 import { formatPrice, formatDateTime, formatDate } from "../lib/format";
 import {
+  Badge,
   Button,
   Card,
+  ConfirmDialog,
   Field,
   PageHeader,
   Select,
@@ -17,13 +19,24 @@ import {
 } from "../components/ui";
 
 const STATUSES = ["pending", "paid", "in_production", "shipped", "delivered", "cancelled", "refunded"];
-const PAYMENTS = ["unpaid", "paid", "refunded"];
+
+function paymentBadge(o) {
+  if (o.paymentStatus === "refunded") return { label: "REFUNDED", tone: "graphite" };
+  if (o.paymentStatus === "paid") return { label: "PAID", tone: "ok" };
+  if (o.cancelReason === "payment_expired" || o.status === "cancelled") {
+    return { label: "EXPIRED", tone: "stone" };
+  }
+  const latest = o.payments?.[0];
+  if (latest?.status === "failed") return { label: "FAILED", tone: "danger" };
+  return { label: "UNPAID", tone: "warn" };
+}
 
 export default function OrderDetail() {
   const { id } = useParams();
   const qc = useQueryClient();
   const toast = useToast();
   const [form, setForm] = useState({ status: "", trackingNumber: "", notes: "" });
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const order = useQuery({
     queryKey: ["admin-order", id],
@@ -40,12 +53,55 @@ export default function OrderDetail() {
     }
   }, [order.data]);
 
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["admin-order", id] });
+    qc.invalidateQueries({ queryKey: ["admin-orders"] });
+  };
+
   const save = useMutation({
     mutationFn: (body) => api(`/admin/orders/${id}`, { method: "PATCH", body }),
     onSuccess: () => {
       toast.push("Order updated");
-      qc.invalidateQueries({ queryKey: ["admin-order", id] });
-      qc.invalidateQueries({ queryKey: ["admin-orders"] });
+      refresh();
+    },
+    onError: (e) => toast.push(e.message, "danger"),
+  });
+
+  const verifyNow = useMutation({
+    mutationFn: () => api(`/admin/orders/${id}/verify-now`, { method: "POST" }).then((r) => r.data),
+    onSuccess: (result) => {
+      toast.push(
+        result.status === "success"
+          ? result.duplicate
+            ? `Paid, but flagged: ${result.flag || "DUPLICATE"}`
+            : "Payment verified — order is paid"
+          : `Paystack status: ${result.status}`,
+        result.flag ? "danger" : "ink",
+      );
+      refresh();
+    },
+    onError: (e) => toast.push(e.message, "danger"),
+  });
+
+  const cancelRelease = useMutation({
+    mutationFn: () => api(`/admin/orders/${id}/cancel-release`, { method: "POST" }),
+    onSuccess: () => {
+      toast.push("Order cancelled and stock released");
+      setConfirmCancel(false);
+      refresh();
+    },
+    onError: (e) => {
+      toast.push(e.message, "danger");
+      setConfirmCancel(false);
+    },
+  });
+
+  const resolveFlag = useMutation({
+    mutationFn: (reference) =>
+      api(`/admin/payments/${encodeURIComponent(reference)}/resolve`, { method: "POST" }),
+    onSuccess: () => {
+      toast.push("Flag marked resolved");
+      refresh();
     },
     onError: (e) => toast.push(e.message, "danger"),
   });
@@ -53,6 +109,10 @@ export default function OrderDetail() {
   if (order.isLoading) return <Spinner />;
   if (!order.data) return null;
   const o = order.data;
+  const payments = o.payments ?? [];
+  const badge = paymentBadge(o);
+  const needsAttention = payments.some((p) => p.duplicate || p.flagNote);
+  const canCancel = o.status === "pending" && o.paymentStatus === "unpaid";
 
   return (
     <div>
@@ -67,6 +127,80 @@ export default function OrderDetail() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div>
+          {payments.length > 0 && (
+            <Card className="mb-4">
+              <div className="flex items-center justify-between border-b border-line px-5 py-3">
+                <p className="label text-stone">Payment</p>
+                <Badge tone={badge.tone}>{badge.label}</Badge>
+                {needsAttention && <Badge tone="danger">NEEDS ATTENTION</Badge>}
+              </div>
+              {payments.map((p) => (
+                <div key={p.id} className="border-b border-line px-5 py-4 last:border-0">
+                  <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                    <StatusDot
+                      tone={p.status === "success" ? "ok" : p.status === "failed" ? "danger" : "warn"}
+                    />
+                    <span className="font-medium">{p.status}</span>
+                    <span className="text-stone">· {p.mode === "live" ? "LIVE" : "TEST"}</span>
+                    {p.channel && <span className="text-stone">· {p.channel}</span>}
+                    {p.summary && <span className="text-graphite">· {p.summary}</span>}
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-stone">
+                    <span className="break-all font-mono">{p.reference}</span>
+                    <button
+                      type="button"
+                      className="label text-ink underline"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(p.reference).then(
+                          () => toast.push("Reference copied"),
+                          () => toast.push("Copy failed", "danger"),
+                        );
+                      }}
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-stone">
+                    <span>Amount: {formatPrice(p.amountCents, p.currency)}</span>
+                    {p.paidAt && <span>Paid: {formatDate(p.paidAt)}</span>}
+                    {p.createdAt && <span>Started: {formatDateTime(p.createdAt)}</span>}
+                  </div>
+                  {p.gatewayResponse && (
+                    <p className="mt-1 text-[12px] text-graphite">Gateway: {p.gatewayResponse}</p>
+                  )}
+                  {p.flagNote && (
+                    <p className="mt-1 text-[12px] text-danger">
+                      Flag: {p.flagNote}
+                      {p.duplicate ? " (duplicate payment — refund in Paystack)" : ""}
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap gap-3">
+                    {p.providerTxnId && (
+                      <a
+                        className="label text-ink underline"
+                        href={`https://dashboard.paystack.com/#/transactions/${p.providerTxnId}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        OPEN IN PAYSTACK
+                      </a>
+                    )}
+                    {(p.duplicate || p.flagNote) && (
+                      <button
+                        type="button"
+                        className="label text-ink underline"
+                        onClick={() => resolveFlag.mutate(p.reference)}
+                        disabled={resolveFlag.isPending}
+                      >
+                        MARK RESOLVED
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </Card>
+          )}
+
           <Card className="mb-4">
             <div className="border-b border-line px-5 py-3">
               <p className="label text-stone">Items</p>
@@ -123,6 +257,32 @@ export default function OrderDetail() {
         </div>
 
         <div>
+          <Card className="mb-4 p-5">
+            <p className="label mb-3 text-stone">Payment actions</p>
+            <div className="flex flex-col gap-2">
+              <Button
+                variant="outline"
+                onClick={() => verifyNow.mutate()}
+                disabled={verifyNow.isPending || payments.length === 0}
+              >
+                {verifyNow.isPending ? "Verifying…" : "VERIFY WITH PAYSTACK"}
+              </Button>
+              {canCancel && (
+                <Button variant="danger" onClick={() => setConfirmCancel(true)} disabled={cancelRelease.isPending}>
+                  CANCEL &amp; RELEASE STOCK
+                </Button>
+              )}
+            </div>
+            {o.expiresAt && o.status === "pending" && o.paymentStatus === "unpaid" && (
+              <p className="mt-3 text-[12px] text-stone">
+                Payment due by {formatDateTime(o.expiresAt)}
+              </p>
+            )}
+            {o.cancelReason && (
+              <p className="mt-2 text-[12px] text-stone">Cancel reason: {o.cancelReason}</p>
+            )}
+          </Card>
+
           <Card className="mb-4 p-5">
             <p className="label mb-3 text-stone">Manage</p>
             <Field label="Status" className="mb-3">
@@ -182,6 +342,15 @@ export default function OrderDetail() {
           </Card>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmCancel}
+        title="Cancel order"
+        message="Cancel this unpaid order and release its reserved stock? This cannot be undone."
+        confirmLabel="Cancel & release"
+        onClose={() => setConfirmCancel(false)}
+        onConfirm={() => cancelRelease.mutate()}
+      />
     </div>
   );
 }

@@ -1,142 +1,177 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AppEnv } from "../../env";
+import type { AppContext, AppEnv } from "../../env";
 import { ApiError, ok } from "../../lib/http";
 import { parseJson } from "../../lib/validate";
-import { rateLimit } from "../../middleware/rateLimit";
+import { enforceRateLimit, rateLimit } from "../../middleware/rateLimit";
 import { setNoStore } from "../../middleware/cache";
-import { run } from "../../lib/db";
+import { getSettings } from "../../lib/settings";
+import { inspectPaystackConfig } from "../../lib/paystackConfig";
+import { getPaymentsSettings, serializePaymentsSettings } from "../../lib/paymentsSettings";
 import {
-  initializeTransaction,
-  newPaymentReference,
-  verifyTransaction,
-  type PaystackTransaction,
-} from "../../lib/paystack";
-import { findOrderByNumber, findOrderByReference, finalizePaidOrder } from "../../lib/orderPayment";
+  createPaymentAttempt,
+  finalizePaidOrder,
+  getPaymentOrderByNumber,
+  safeEqual,
+} from "../../lib/payments";
+import { PAYSTACK_REFERENCE_RE } from "../../lib/reference";
+import { releaseExpiredOrders } from "../../lib/payments";
 
 const app = new Hono<AppEnv>();
 
-const REFERENCE = /^AFREAK-[0-9A-F]{32}$/;
-const initLimiter = rateLimit({ scope: "paystack_init", limit: 8, windowMs: 10 * 60_000 });
-const verifyLimiter = rateLimit({ scope: "paystack_verify", limit: 20, windowMs: 10 * 60_000 });
+const initLimiter = rateLimit({ scope: "paystack_init", limit: 10, windowMs: 10 * 60_000 });
+const verifyLimiter = rateLimit({ scope: "paystack_verify", limit: 30, windowMs: 5 * 60_000 });
 
-/**
- * GET /api/payments/paystack/config — safe readiness flag for the checkout UI.
- * Never returns a secret. TEST mode is fixed until live mode is explicitly enabled.
- */
-app.get("/paystack/config", (c) => {
+/** Public config: mode, charge currency, enabled channels and readiness — no secrets. */
+async function paymentConfig(c: AppContext) {
   setNoStore(c);
-  return ok(c, {
-    enabled: Boolean(c.env.PAYSTACK_SECRET_KEY && !c.env.PAYSTACK_SECRET_KEY.includes("REPLACE")),
-    mode: "test",
-    publicKey: c.env.PAYSTACK_PUBLIC_KEY ?? null,
+  const settings = await getSettings(c.env, ["currency", "store", "payments"]);
+  const payments = serializePaymentsSettings(settings.payments);
+  const currency =
+    (typeof (settings.currency as { code?: string } | undefined)?.code === "string"
+      ? (settings.currency as { code: string }).code
+      : (settings.store as { currency?: string } | undefined)?.currency) || "KES";
+  const config = inspectPaystackConfig(c.env, {
+    currency,
+    channels: payments.channels,
   });
+  // Public response never includes masked secrets or internal reasons with key values.
+  return ok(c, {
+    provider: config.provider,
+    mode: config.mode,
+    publicKey: config.publicKey,
+    currency: config.currency,
+    testCurrencyOverride: config.testCurrencyOverride,
+    channels: config.channels,
+    ready: config.ready,
+    ...(config.ready
+      ? {}
+      : {
+          reason: config.mode === "live" ? "Payments are temporarily unavailable" : "Payments are not configured yet",
+        }),
+    mock: config.mock,
+  });
+}
+
+app.get("/config", paymentConfig);
+// Backwards-compatible alias for the earlier test-mode integration.
+app.get("/paystack/config", async (c) => {
+  const response = await paymentConfig(c);
+  const body = (await response.json()) as { data: Record<string, unknown> };
+  return ok(c, { ...body.data, enabled: body.data.ready === true });
 });
 
 const initializeSchema = z.object({
-  orderNumber: z.string().trim().min(5).max(30),
-  email: z.string().trim().toLowerCase().email().max(200),
+  orderNumber: z.string().trim().min(4).max(40),
+  /** Public token is the primary guard; legacy `email` is accepted for old clients. */
+  token: z.string().trim().min(16).max(64).optional(),
+  email: z.string().trim().toLowerCase().email().max(200).optional(),
 });
 
 /**
  * POST /api/payments/paystack/initialize
- * Reuses the existing pending order; the amount comes only from its stored,
- * server-calculated totals. Generates and stores a fresh reference first.
+ * Amount and currency come only from the order row; never from the request.
  */
 app.post("/paystack/initialize", initLimiter, async (c) => {
   setNoStore(c);
+  const env = c.env;
+  const config = inspectPaystackConfig(env);
+  if (!config.ready) throw new ApiError(503, "PAYMENTS_UNAVAILABLE", "Payments are temporarily unavailable");
+
   const body = await parseJson(c, initializeSchema);
-  const order = await findOrderByNumber(c.env, body.orderNumber);
-  if (!order || order.email.toLowerCase() !== body.email) {
-    throw ApiError.notFound("Order not found");
+  const order = await getPaymentOrderByNumber(env, body.orderNumber);
+  if (!order) throw ApiError.notFound("Order not found");
+
+  const authorized = body.token
+    ? Boolean(order.public_token && safeEqual(body.token, order.public_token))
+    : Boolean(body.email && order.email.toLowerCase() === body.email);
+  if (!authorized) throw ApiError.notFound("Order not found");
+
+  // Per-order rate limit in addition to the per-IP limit.
+  enforceRateLimit(`paystack_init_order:${order.id}`, 5, 10 * 60_000);
+
+  if (order.payment_status === "paid" || order.status === "paid") {
+    throw new ApiError(409, "ORDER_ALREADY_PAID", "This order is already paid");
   }
-  if (order.payment_status === "paid") {
-    throw ApiError.conflict("This order is already paid");
+  if (order.status !== "pending") {
+    throw new ApiError(409, "ORDER_EXPIRED", "This order is no longer active");
   }
-  if (order.payment_provider !== "paystack") {
-    throw ApiError.badRequest("This order was not created for Paystack");
+  if (order.expires_at && order.expires_at < new Date().toISOString().replace("T", " ").slice(0, 19)) {
+    void releaseExpiredOrders(env, 25).catch(() => {});
+    throw new ApiError(410, "ORDER_EXPIRED", "This order has expired");
   }
 
-  const reference = newPaymentReference();
-  const amountCents = Number(order.total_cents);
-  const currency = String(order.currency || "KES").toUpperCase();
+  const paymentsSettings = await getPaymentsSettings(env);
+  const site = (env.SITE_URL || "https://afreakcms.pages.dev").replace(/\/$/, "");
+  const callbackUrl = `${site}/checkout/payment`;
 
-  await run(
-    c.env.DB,
-    `UPDATE orders
-        SET payment_provider = 'paystack', payment_reference = ?,
-            payment_amount_cents = ?, payment_currency = ?,
-            payment_status = 'unpaid', status = 'pending', updated_at = datetime('now')
-      WHERE id = ? AND payment_status <> 'paid'`,
-    [reference, amountCents, currency, order.id],
-  );
-
-  const site = (c.env.SITE_URL || "https://afreak.pages.dev").replace(/\/$/, "");
-  const callbackUrl = `${site}/checkout/success?paystack=verify&reference=${encodeURIComponent(reference)}`;
-  const session = await initializeTransaction(c.env, {
-    email: order.email,
-    amountCents,
-    currency,
-    reference,
-    callbackUrl,
-    orderNumber: order.number,
-    orderId: order.id,
-  });
+  let attempt;
+  try {
+    attempt = await createPaymentAttempt(env, {
+      order,
+      config: { ...config, channels: paymentsSettings.channels.length ? paymentsSettings.channels : null },
+      callbackUrl,
+      mockOutcomeHeader: c.req.header("X-Paystack-Mock-Outcome"),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "PAYSTACK_AUTH") {
+      console.error("[payments] Paystack authentication failed", { mode: config.mode });
+    }
+    throw error;
+  }
 
   return ok(c, {
-    accessCode: session.access_code,
-    reference: session.reference,
+    reference: attempt.reference,
+    accessCode: attempt.accessCode,
+    authorizationUrl: attempt.authorizationUrl,
+    amountCents: attempt.amountCents,
+    currency: attempt.currency,
+    expiresAt: order.expires_at,
     orderNumber: order.number,
-    amountCents,
-    currency,
+    testCurrencyOverride: config.testCurrencyOverride,
   });
 });
 
-/**
- * GET /api/payments/paystack/verify/:reference
- * Server-side verification is the only proof of payment. A popup callback is
- * never enough. Safe to retry while the transaction is still pending.
- */
-app.get("/paystack/verify/:reference", verifyLimiter, async (c) => {
+const verifySchema = z.object({ reference: z.string().trim().min(6).max(100) });
+
+/** Shared handler for POST /verify and the legacy GET /verify/:reference. */
+async function handleVerify(c: AppContext, reference: string) {
   setNoStore(c);
-  const reference = c.req.param("reference");
-  if (!REFERENCE.test(reference)) throw ApiError.badRequest("Invalid payment reference");
-
-  const order = await findOrderByReference(c.env, reference);
-  if (!order) throw ApiError.notFound("Payment not found");
-  if (order.payment_status === "paid") {
-    return ok(c, { status: "paid", orderNumber: order.number, reference });
-  }
-
-  let transaction: PaystackTransaction | null;
+  if (!PAYSTACK_REFERENCE_RE.test(reference)) throw ApiError.badRequest("Invalid payment reference");
   try {
-    transaction = await verifyTransaction(c.env, reference);
+    const result = await finalizePaidOrder(c.env, reference, "verify");
+    if (result.status === "unknown") throw ApiError.notFound("Payment not found");
+    return ok(c, {
+      status: result.status,
+      orderNumber: result.orderNumber ?? null,
+      ...(result.status === "success" && result.publicToken
+        ? { publicToken: result.publicToken }
+        : {}),
+      ...(result.duplicate ? { duplicate: true } : {}),
+      ...(result.flag ? { flag: result.flag } : {}),
+    });
   } catch (error) {
-    if (error instanceof ApiError && error.status === 503) throw error;
-    // Provider unavailable: keep the order pending so the shopper can retry.
-    return ok(c, { status: "pending", orderNumber: order.number, reference });
+    // Provider unavailable during polling is a transient pending state for the buyer.
+    if (error instanceof ApiError && (error.code === "PAYSTACK_UNAVAILABLE" || error.code === "PAYMENTS_UNAVAILABLE")) {
+      return ok(c, { status: "pending" });
+    }
+    throw error;
   }
+}
 
-  if (!transaction || transaction.status !== "success") {
-    return ok(c, { status: transaction?.status === "failed" ? "failed" : "pending", orderNumber: order.number, reference });
-  }
-
-  const result = await finalizePaidOrder(c.env, order, transaction);
-  if (!result.paid) {
-    // A verified-looking response with the wrong amount/currency/reference is
-    // never trusted; keep the order unpaid and report a failure.
-    console.warn("[paystack] verification mismatch", { orderNumber: order.number });
-    return ok(c, { status: "failed", orderNumber: order.number, reference });
-  }
-  return ok(c, { status: "paid", orderNumber: order.number, reference });
+app.post("/paystack/verify", verifyLimiter, async (c) => {
+  const body = await parseJson(c, verifySchema);
+  return handleVerify(c, body.reference);
 });
 
-/** GET /api/payments/paystack/status/:orderNumber?email=… — safe resume check. */
+app.get("/paystack/verify/:reference", verifyLimiter, (c) => handleVerify(c, c.req.param("reference")));
+
+/** Legacy resume check used by the older storefront checkout. */
 app.get("/paystack/status/:orderNumber", verifyLimiter, async (c) => {
   setNoStore(c);
   const email = (c.req.query("email") ?? "").trim().toLowerCase();
   if (!email) throw ApiError.badRequest("Email is required");
-  const order = await findOrderByNumber(c.env, c.req.param("orderNumber"));
+  const order = await getPaymentOrderByNumber(c.env, c.req.param("orderNumber"));
   if (!order || order.email.toLowerCase() !== email) throw ApiError.notFound("Order not found");
   return ok(c, {
     status: order.payment_status === "paid" ? "paid" : "pending",

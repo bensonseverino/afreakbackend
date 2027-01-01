@@ -37,6 +37,8 @@ export function isAllowedOrigin(env: Env, origin: string): boolean {
 export const sameOrigin = createMiddleware<AppEnv>(async (c, next) => {
   const method = c.req.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return next();
+  // Paystack's signed server-to-server webhook is the one CSRF-exempt endpoint.
+  if (c.req.path === "/api/webhooks/paystack") return next();
 
   const origin = c.req.header("Origin");
   if (origin && !matchesRequestOrigin(c.req.url, origin) && !isAllowedOrigin(c.env, origin)) {

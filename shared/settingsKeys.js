@@ -14,6 +14,8 @@ export const SETTINGS_KEYS = {
   FOOTER: 'footer',
   MENU_FEATURE: 'menu_feature',
   DEMO_PAYMENT: 'demo_payment',
+  /** { channels: string[], paymentWindowMinutes: number } — Paystack settings. */
+  PAYMENTS: 'payments',
   /** { code, locale } — store currency; KES by default. */
   CURRENCY: 'currency',
   /** Size labels per size type: { apparel, print, one_size }. */
@@ -56,6 +58,7 @@ export const EDITABLE_SETTINGS_KEYS = [
   SETTINGS_KEYS.FOOTER,
   SETTINGS_KEYS.MENU_FEATURE,
   SETTINGS_KEYS.DEMO_PAYMENT,
+  SETTINGS_KEYS.PAYMENTS,
   SETTINGS_KEYS.CURRENCY,
   SETTINGS_KEYS.SIZE_PRESETS,
   SETTINGS_KEYS.SIZE_META,

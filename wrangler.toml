@@ -18,7 +18,9 @@ bucket_name = "afreak-products"
 APP_ENV = "production"
 PRODUCTION_BRANCH = "main"
 MEDIA_BUCKET_NAME = "afreak-products"
-SITE_URL = "https://afreak.pages.dev"
+SITE_URL = "https://afreakcms.pages.dev"
+# Minutes an unpaid Paystack order reserves stock before cancelling & releasing stock.
+PAYMENT_WINDOW_MINUTES = "60"
 # Country used to normalise phone numbers typed without a country code.
 DEFAULT_PHONE_COUNTRY = "KE"
 CURRENCY = "KES"

@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { api } from "../lib/api";
 import { formatPrice, formatDate } from "../lib/format";
 import {
+  Badge,
   Card,
   EmptyState,
   ErrorState,
@@ -18,6 +19,13 @@ import {
 } from "../components/ui";
 
 const STATUSES = ["", "pending", "paid", "in_production", "shipped", "delivered", "cancelled", "refunded"];
+
+function paymentLabel(o) {
+  if (o.paymentStatus === "refunded") return { label: "REFUNDED", tone: "graphite" };
+  if (o.paymentStatus === "paid") return { label: "PAID", tone: "ok" };
+  if (o.status === "cancelled") return { label: "EXPIRED", tone: "stone" };
+  return { label: "UNPAID", tone: "warn" };
+}
 const TONES = {
   pending: "warn",
   paid: "ok",
@@ -70,6 +78,7 @@ export default function Orders() {
                 {s ? s.replace("_", " ") : "All statuses"}
               </option>
             ))}
+            <option value="awaiting_payment">Awaiting payment</option>
           </Select>
         </Field>
       </Card>
@@ -80,7 +89,7 @@ export default function Orders() {
 
       {rows.length > 0 && (
         <>
-          <Table head={["Order", "Customer", "Status", "Items", "Total", "Date"]}>
+          <Table head={["Order", "Customer", "Status", "Payment", "Items", "Total", "Date"]}>
             {rows.map((o) => (
               <tr key={o.id} className="border-b border-line last:border-0 hover:bg-mist">
                 <td className="px-4 py-3">
@@ -93,6 +102,15 @@ export default function Orders() {
                   <span className="inline-flex items-center gap-2 text-[13px]">
                     <StatusDot tone={TONES[o.status] ?? "graphite"} />
                     {o.status.replace("_", " ")}
+                  </span>
+                </td>
+                <td className="px-4 py-3">
+                  <span className="inline-flex flex-wrap items-center gap-1">
+                    {(() => {
+                      const badge = paymentLabel(o);
+                      return <Badge tone={badge.tone}>{badge.label}</Badge>;
+                    })()}
+                    {o.needsAttention && <Badge tone="danger">NEEDS ATTENTION</Badge>}
                   </span>
                 </td>
                 <td className="px-4 py-3">{o.itemCount}</td>

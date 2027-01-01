@@ -6,6 +6,13 @@ import { ApiError, ok } from "../../lib/http";
 import { parseJson, cleanText } from "../../lib/validate";
 import { sendShippingEmail } from "../../lib/mail";
 import { setNoStore } from "../../middleware/cache";
+import {
+  cancelAndReleaseOrder,
+  finalizePaidOrder,
+  releaseExpiredOrders,
+  serializePayment,
+  type PaymentRow,
+} from "../../lib/payments";
 
 const app = new Hono<AppEnv>();
 
@@ -70,6 +77,7 @@ app.get("/export.csv", async (c) => {
 /** GET /admin/orders */
 app.get("/", async (c) => {
   setNoStore(c);
+  void releaseExpiredOrders(c.env, 25).catch(() => {});
   const status = c.req.query("status");
   const q = c.req.query("q")?.trim();
   const from = c.req.query("from");
@@ -79,7 +87,9 @@ app.get("/", async (c) => {
 
   const where: string[] = [];
   const params: unknown[] = [];
-  if (status && (ORDER_STATUSES as readonly string[]).includes(status)) {
+  if (status === "awaiting_payment") {
+    where.push("payment_status = 'unpaid' AND status = 'pending'");
+  } else if (status && (ORDER_STATUSES as readonly string[]).includes(status)) {
     where.push("status = ?");
     params.push(status);
   }
@@ -104,7 +114,9 @@ app.get("/", async (c) => {
             subtotal_cents, discount_cents, shipping_cents, total_cents, currency,
             tracking_number, created_at, updated_at,
             payment_provider, payment_reference, paid_at,
-            (SELECT COUNT(*) FROM order_items WHERE order_id = orders.id) AS item_count
+            (SELECT COUNT(*) FROM order_items WHERE order_id = orders.id) AS item_count,
+            (SELECT COALESCE(MAX(duplicate), 0) FROM payments WHERE order_id = orders.id) AS flagged,
+            (SELECT COUNT(*) FROM payments WHERE order_id = orders.id AND flag_note IS NOT NULL) AS flagged_count
        FROM orders ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
     [...params, limit, (page - 1) * limit],
   );
@@ -126,6 +138,7 @@ app.get("/", async (c) => {
       paymentProvider: r.payment_provider ?? null,
       paymentReference: r.payment_reference ?? null,
       paidAt: r.paid_at ?? null,
+      needsAttention: Number(r.flagged ?? 0) === 1 || Number(r.flagged_count ?? 0) > 0,
     })),
     { total, page, pages: Math.max(1, Math.ceil(total / limit)) },
   );
@@ -138,12 +151,19 @@ app.get("/:id", async (c) => {
   const order = await first<Record<string, unknown>>(c.env.DB, "SELECT * FROM orders WHERE id = ?", [id]);
   if (!order) throw ApiError.notFound("Order not found");
 
-  const items = await all<Record<string, unknown>>(
-    c.env.DB,
-    `SELECT id, product_id, variant_id, name, color_name, size, qty, unit_price_cents, print_json, sku, options_json, image_url
-       FROM order_items WHERE order_id = ? ORDER BY id`,
-    [id],
-  );
+  const [items, paymentRows] = await Promise.all([
+    all<Record<string, unknown>>(
+      c.env.DB,
+      `SELECT id, product_id, variant_id, name, color_name, size, qty, unit_price_cents, print_json, sku, options_json, image_url
+         FROM order_items WHERE order_id = ? ORDER BY id`,
+      [id],
+    ),
+    all<PaymentRow>(
+      c.env.DB,
+      "SELECT * FROM payments WHERE order_id = ? ORDER BY id DESC",
+      [id],
+    ),
+  ]);
 
   return ok(c, {
     id: order.id,
@@ -165,6 +185,9 @@ app.get("/:id", async (c) => {
     paymentProvider: order.payment_provider ?? null,
     paymentReference: order.payment_reference ?? null,
     paidAt: order.paid_at ?? null,
+    expiresAt: order.expires_at ?? null,
+    cancelReason: order.cancel_reason ?? null,
+    payments: paymentRows.map(serializePayment),
     createdAt: order.created_at,
     updatedAt: order.updated_at,
     items: items.map((i) => ({
@@ -239,6 +262,36 @@ app.patch("/:id", async (c) => {
   }
 
   return ok(c, { updated: true });
+});
+
+/**
+ * POST /admin/orders/:id/verify-now — re-run the single confirmation path.
+ * Recovers orders when a webhook was missed or failed.
+ */
+app.post("/:id/verify-now", async (c) => {
+  setNoStore(c);
+  const id = Number(c.req.param("id"));
+  const order = await first<{ id: number }>(c.env.DB, "SELECT id FROM orders WHERE id = ?", [id]);
+  if (!order) throw ApiError.notFound("Order not found");
+  const payment = await first<{ reference: string }>(
+    c.env.DB,
+    "SELECT reference FROM payments WHERE order_id = ? ORDER BY id DESC LIMIT 1",
+    [id],
+  );
+  if (!payment) throw ApiError.conflict("This order has no payment attempt");
+  const result = await finalizePaidOrder(c.env, payment.reference, "admin");
+  return ok(c, result);
+});
+
+/** POST /admin/orders/:id/cancel-release — cancel an unpaid order and release stock. */
+app.post("/:id/cancel-release", async (c) => {
+  setNoStore(c);
+  const id = Number(c.req.param("id"));
+  const order = await first<{ id: number }>(c.env.DB, "SELECT id FROM orders WHERE id = ?", [id]);
+  if (!order) throw ApiError.notFound("Order not found");
+  const released = await cancelAndReleaseOrder(c.env, id);
+  if (!released) throw ApiError.conflict("Only unpaid pending orders can be cancelled and released");
+  return ok(c, { cancelled: true });
 });
 
 function safeParse<T>(value: string | null | undefined, fallback: T): T {

@@ -43,11 +43,15 @@ app.get("/", async (c) => {
     recentReviews,
     recentMessages,
     awaiting,
+    awaitingPaymentCount,
+    flaggedPayments,
   ] = await Promise.all([
+    // Revenue counts paid orders only (spec §7).
     first<{ revenue: number; orders: number }>(
       db,
       `SELECT COALESCE(SUM(total_cents), 0) AS revenue, COUNT(*) AS orders
-         FROM orders WHERE created_at >= datetime('now', ?) AND status NOT IN ('cancelled','refunded')`,
+         FROM orders WHERE created_at >= datetime('now', ?)
+           AND payment_status = 'paid' AND status NOT IN ('cancelled','refunded')`,
       [since],
     ),
     first<{ n: number }>(
@@ -79,7 +83,8 @@ app.get("/", async (c) => {
     all<{ day: string; orders: number; revenue: number }>(
       db,
       `SELECT date(created_at) AS day, COUNT(*) AS orders, COALESCE(SUM(total_cents), 0) AS revenue
-         FROM orders WHERE created_at >= datetime('now', ?) GROUP BY day`,
+         FROM orders WHERE created_at >= datetime('now', ?)
+           AND payment_status = 'paid' AND status NOT IN ('cancelled','refunded') GROUP BY day`,
       [since],
     ),
     all<{ day: string; type: string; n: number }>(
@@ -124,7 +129,20 @@ app.get("/", async (c) => {
     all<Record<string, unknown>>(
       db,
       `SELECT id, number, email, total_cents, status, created_at FROM orders
-        WHERE status IN ('pending','paid','in_production') ORDER BY created_at DESC LIMIT 5`,
+        WHERE status IN ('pending','paid','in_production') AND payment_status = 'paid'
+        ORDER BY created_at DESC LIMIT 5`,
+    ),
+    first<{ n: number }>(
+      db,
+      `SELECT COUNT(*) AS n FROM orders WHERE status = 'pending' AND payment_status = 'unpaid'`,
+    ),
+    all<Record<string, unknown>>(
+      db,
+      `SELECT p.order_id AS order_id, p.reference, p.status, p.flag_note, p.amount_cents, p.currency,
+              p.duplicate, p.created_at, o.number AS order_number
+         FROM payments p JOIN orders o ON o.id = p.order_id
+        WHERE p.duplicate = 1 OR p.flag_note IS NOT NULL
+        ORDER BY p.created_at DESC LIMIT 5`,
     ),
   ]);
 
@@ -158,6 +176,8 @@ app.get("/", async (c) => {
       newSubscribers: Number(subscribersRow?.n ?? 0),
       productViews: views,
       conversion: views > 0 ? orders / views : 0,
+      awaitingPayment: Number(awaitingPaymentCount?.n ?? 0),
+      paymentsNeedingAttention: flaggedPayments.length,
     },
     series,
     topByViews: topByViews.map((r) => ({ productId: r.product_id, name: r.name, views: Number(r.n) })),
@@ -198,6 +218,16 @@ app.get("/", async (c) => {
         email: r.email,
         totalCents: r.total_cents,
         status: r.status,
+        createdAt: r.created_at,
+      })),
+      flaggedPayments: flaggedPayments.map((r) => ({
+        orderId: r.order_id,
+        orderNumber: r.order_number,
+        reference: r.reference,
+        status: r.status,
+        flag: r.flag_note,
+        amountCents: r.amount_cents,
+        currency: r.currency,
         createdAt: r.created_at,
       })),
     },
